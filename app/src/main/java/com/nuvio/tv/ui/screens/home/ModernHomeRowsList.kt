@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusDirection
@@ -92,6 +93,8 @@ internal fun ModernHomeRowsList(
     onRowItemFocusedInternal: (String, Int, Boolean) -> Unit,
     onNavigateToDetail: (String, String, String) -> Unit,
     onNavigateToFolderDetail: (String, String) -> Unit,
+    /** Holding OK on a collection folder (null = nothing happens, as on Home). */
+    onFolderLongPress: ((String, String) -> Unit)? = null,
     onLoadMoreCatalog: (String, String, String) -> Unit,
     onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
     onContinueWatchingOptions: (ContinueWatchingItem) -> Unit,
@@ -352,7 +355,13 @@ internal fun ModernHomeRowsList(
                                     ?: visibleItems.firstOrNull()?.index
                                     ?: verticalRowListState.firstVisibleItemIndex
                         }
-                        val targetRow = carouselRows.list.getOrNull(targetRowIndex)
+                        // Live TV fork: land on the next poster row, not on a Live TV row.
+                        val targetRow = carouselRows.list.getOrNull(targetRowIndex)?.let { r ->
+                            if (!com.nuvio.tv.livetv.home.isLiveHomeRowKey(r.key)) r
+                            else (if (sign < 0) carouselRows.list.subList(0, targetRowIndex).lastOrNull { !com.nuvio.tv.livetv.home.isLiveHomeRowKey(it.key) }
+                                else carouselRows.list.drop(targetRowIndex + 1).firstOrNull { !com.nuvio.tv.livetv.home.isLiveHomeRowKey(it.key) })
+                                ?: carouselRows.list.firstOrNull { !com.nuvio.tv.livetv.home.isLiveHomeRowKey(it.key) }
+                        }
                         if (targetRow == null) null
                         else {
                             val savedIdx = (focusedItemByRowMap[targetRow.key] ?: 0)
@@ -436,6 +445,28 @@ internal fun ModernHomeRowsList(
                     com.nuvio.tv.livetv.home.LiveTvHomeRow(hideUnlessFocused = true, above = liveTvRowAbove == true, startPadding = 52.dp, titleStyle = androidx.tv.material3.MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
                 }
                 androidx.compose.runtime.CompositionLocalProvider(com.nuvio.tv.livetv.home.LocalLiveTvHintHere provides (liveTvHere && liveTvRowAbove == true)) {
+                // Live TV fork: a Live TV or Sports row, sized like this layout's cards.
+                if (com.nuvio.tv.livetv.home.isLiveHomeRowKey(row.key)) {
+                    com.nuvio.tv.livetv.home.HomeLiveRowSection(
+                        rowKey = row.key,
+                        style = com.nuvio.tv.livetv.home.HomeLiveRowStyle(
+                            landscape = useLandscapePosters,
+                            portraitWidth = portraitCatalogCardWidth,
+                            portraitHeight = portraitCatalogCardHeight,
+                            landscapeWidth = landscapeCatalogCardWidth,
+                            landscapeHeight = landscapeCatalogCardHeight,
+                            startPadding = 52.dp,
+                            cornerRadius = posterCardCornerRadius,
+                            titleStyle = androidx.tv.material3.MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                            titleBottom = 14.dp
+                        ),
+                        // The row Home goes back to (from the side menu, or back from a page) is
+                        // this one when a card here was the last one highlighted.
+                        modifier = Modifier
+                            .focusRequester(rowFocusRequesters.getOrPut(row.key) { FocusRequester() })
+                            .onFocusChanged { if (it.hasFocus && activeRowKey.value != row.key) onActiveRowKeyChange(row.key) }
+                    )
+                } else
                 ModernRowSection(
                     row = row,
                     isActiveRow = isActiveRowLambda,
@@ -483,6 +514,7 @@ internal fun ModernHomeRowsList(
                     onCatalogSelectionFocused = stableOnCatalogSelectionFocused,
                     onNavigateToDetail = onNavigateToDetail,
                     onNavigateToFolderDetail = onNavigateToFolderDetail,
+                    onFolderLongPress = onFolderLongPress,
                     onLoadMoreCatalog = onLoadMoreCatalog,
                     onBackdropInteraction = onBackdropInteraction,
                     onExpandedCatalogFocusKeyChange = onExpandedCatalogFocusKeyChange,

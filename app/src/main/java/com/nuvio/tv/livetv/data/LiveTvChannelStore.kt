@@ -28,14 +28,29 @@ class LiveTvChannelStore @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    // Set up before [displayChannels]: that list starts being worked out on another thread as
+    // soon as it is created, and used these while they were still unset (the app closed on
+    // opening, now and then: "Null reference used for synchronization").
+    @Volatile private var cleanedFor: Pair<List<LiveChannel>, String>? = null
+    @Volatile private var cleanedCache: Map<String, String> = emptyMap()
+    // Channel name editor results by original name, for the current list of terms.
+    private val memoLock = Any()
+    @Volatile private var memoFor: String? = null
+    private var memo: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
+    private val memoFile by lazy { java.io.File(java.io.File(context.filesDir, "livetv"), "name_editor_cache.txt") }
+    private var saveJob: kotlinx.coroutines.Job? = null
+
     /** Channels with the user's renames and renumbering applied. */
     val displayChannels: StateFlow<List<LiveChannel>> = combine(
-        repository.channels, prefs.userState, prefs.settings, repository.epgLogos,
+        repository.channels,
+        prefs.userState.displayChannelUserChanges(),
+        prefs.settings.displayChannelSettingsChanges(),
+        repository.epgLogos,
         // Only the playlists that prefer the guide's logos (not every saved playlist change).
         prefs.playlists.map { list -> list.filter { it.logoSource == "epg" }.mapTo(HashSet()) { it.id } as Set<String> }
             .distinctUntilChanged()
     ) { channels, user, s, epgLogos, preferEpg ->
-        withLogos(named(channels, user, s), epgLogos, preferEpg)
+        withPickedLogos(withLogos(named(channels, user, s), epgLogos, preferEpg), user.channelLogos)
     }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /**
@@ -51,9 +66,11 @@ class LiveTvChannelStore @Inject constructor(
         if (epgLogos.isEmpty()) return channels
         return channels.map { c ->
             val fromGuide = epgLogos[c.key]
-            val logo = if (c.sourceId in preferEpg) fromGuide ?: c.logo
-            else c.logo?.takeIf { it.isNotBlank() } ?: fromGuide
-            if (logo == c.logo) c else c.copy(logo = logo)
+            val own = c.logo?.takeIf { it.isNotBlank() }
+            val logo = if (c.sourceId in preferEpg) fromGuide ?: c.logo else own ?: fromGuide
+            // The one not chosen stands behind it, for when the chosen one can't be loaded.
+            val backup = (if (logo == fromGuide) own else fromGuide)?.takeIf { it != logo }
+            if (logo == c.logo && backup == c.logoBackup) c else c.copy(logo = logo, logoBackup = backup)
         }
     }
 
@@ -76,13 +93,21 @@ class LiveTvChannelStore @Inject constructor(
             val currentKeys = channels.mapTo(HashSet()) { it.key }
             val namesById = stableIndex(user.channelNames.filterKeys { it !in currentKeys })
             val numbersById = stableIndex(user.channelNumbers.filterKeys { it !in currentKeys })
+            // Group names get the same cleaning when that's switched on. Worked out once per
+            // distinct group name; a group you renamed yourself keeps your name.
+            val cleanedGroups: Map<String, String> =
+                if (s.cleanGroupNames && terms.isNotEmpty()) {
+                    channels.mapTo(HashSet()) { it.group }.associateWith {
+                        com.nuvio.tv.livetv.model.ChannelNameEditor.clean(it, terms)
+                    }
+                } else emptyMap()
             channels.map { c ->
                 val id = stableId(c.key)
                 c.copy(
                     name = user.channelNames[c.key] ?: id?.let { namesById[it] }
                         ?: cleaned[c.key] ?: c.name,
                     number = user.channelNumbers[c.key] ?: id?.let { numbersById[it] } ?: c.number,
-                    group = user.groupNames[c.groupId] ?: c.group
+                    group = user.groupNames[c.groupId] ?: cleanedGroups[c.group] ?: c.group
                 )
             }
         }
@@ -90,8 +115,6 @@ class LiveTvChannelStore @Inject constructor(
 
     // Channel name editor results, kept until the channel list or the terms change. Cleaning
     // tens of thousands of names took long enough that renames seemed to take 20-30 seconds.
-    @Volatile private var cleanedFor: Pair<List<LiveChannel>, String>? = null
-    @Volatile private var cleanedCache: Map<String, String> = emptyMap()
 
     private fun cleanedNames(channels: List<LiveChannel>, raw: String, terms: List<String>): Map<String, String> {
         if (terms.isEmpty()) return emptyMap()
@@ -99,28 +122,32 @@ class LiveTvChannelStore @Inject constructor(
         if (key != null && key.first === channels && key.second == raw) return cleanedCache
         // Each name is only worked out once: the results are kept by name (in memory and on
         // disk), so starting the app or a playlist update only cleans names it hasn't seen.
-        val memo = nameMemo(raw)
+        // Prefixes the playlist puts on with only a space ("USA ESPN"): worked out per playlist.
+        val spaced = channels.groupBy { it.key.substringBefore('|') }.mapValues { (_, list) ->
+            com.nuvio.tv.livetv.model.ChannelNameEditor.spacePrefixes(list.map { it.name }, terms)
+        }
+        val memoKey = raw + "|spaced:" + spaced.values.flatten().toSortedSet().joinToString(",")
+        val memo = nameMemo(memoKey)
         var added = false
         val out = HashMap<String, String>(channels.size)
         channels.forEach { c ->
-            val n = memo[c.name] ?: com.nuvio.tv.livetv.model.ChannelNameEditor.clean(c.name, terms).also {
-                memo[c.name] = it
+            val sp = spaced[c.key.substringBefore('|')].orEmpty()
+            val memoName = if (sp.isEmpty()) c.name else sp.sorted().joinToString(",") + "\u0001" + c.name
+            val n = memo[memoName] ?: com.nuvio.tv.livetv.model.ChannelNameEditor.clean(c.name, terms, sp).also {
+                memo[memoName] = it
                 added = true
             }
             if (n != c.name) out[c.key] = n
         }
         cleanedCache = out
         cleanedFor = channels to raw
-        if (added) saveMemo(raw, channels)
+        if (added) saveMemo(memoKey, channels)
         return out
     }
 
-    // Channel name editor results by original name, for the current list of terms.
-    private val memoLock = Any()
-    @Volatile private var memoFor: String? = null
-    private var memo: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
-    private val memoFile by lazy { java.io.File(java.io.File(context.filesDir, "livetv"), "name_editor_cache.txt") }
-    private var saveJob: kotlinx.coroutines.Job? = null
+
+    // The cleaning rules are part of the header, so saved results from older rules are dropped.
+    private fun memoHeader(raw: String) = "v3|" + raw.replace('\n', ' ')
 
     private fun nameMemo(raw: String): MutableMap<String, String> = synchronized(memoLock) {
         if (memoFor == raw) return memo
@@ -128,7 +155,7 @@ class LiveTvChannelStore @Inject constructor(
         // Saved results only count when they were made with exactly these terms.
         runCatching {
             if (memoFile.exists()) memoFile.bufferedReader().use { r ->
-                if (r.readLine() == raw.replace('\n', ' ')) {
+                if (r.readLine() == memoHeader(raw)) {
                     while (true) {
                         val line = r.readLine() ?: break
                         val tab = line.indexOf('\t')
@@ -153,9 +180,9 @@ class LiveTvChannelStore @Inject constructor(
                 memoFile.parentFile?.mkdirs()
                 val tmp = java.io.File(memoFile.parentFile, memoFile.name + ".tmp")
                 tmp.bufferedWriter().use { w ->
-                    w.write(raw.replace('\n', ' ')); w.newLine()
+                    w.write(memoHeader(raw)); w.newLine()
                     for ((name, cleaned) in current) {
-                        if (name !in names || '\n' in name || '\t' in name || '\n' in cleaned) continue
+                        if (name.substringAfter('\u0001') !in names || '\n' in name || '\t' in name || '\n' in cleaned) continue
                         w.write(name); w.write("\t"); w.write(cleaned); w.newLine()
                     }
                 }
@@ -169,6 +196,21 @@ class LiveTvChannelStore @Inject constructor(
         val parts = key.split('|', limit = 3)
         if (parts.size < 3 || parts[1].isBlank()) return null
         return parts[0] + "|" + parts[1]
+    }
+
+    /**
+     * Logos picked with "Change Logo", over everything else. Like renames, kept by the channel's
+     * key and also by playlist + tvg-id, so a provider renaming "ESPN HD" to "ESPN FHD" keeps it.
+     */
+    private fun withPickedLogos(channels: List<LiveChannel>, picked: Map<String, String>): List<LiveChannel> {
+        if (picked.isEmpty()) return channels
+        val current = channels.mapTo(HashSet()) { it.key }
+        val byId = stableIndex(picked.filterKeys { it !in current })
+        return channels.map { c ->
+            val logo = picked[c.key] ?: stableId(c.key)?.let { byId[it] }
+            if (logo == null || logo == c.logo) c
+            else c.copy(logo = logo, logoBackup = c.logo?.takeIf { it.isNotBlank() } ?: c.logoBackup)
+        }
     }
 
     private fun <T> stableIndex(byKey: Map<String, T>): Map<String, T> {

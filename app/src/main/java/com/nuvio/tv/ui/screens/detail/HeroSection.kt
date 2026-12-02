@@ -78,7 +78,10 @@ import com.nuvio.tv.ui.components.ImdbRatingSourceLabel
 import com.nuvio.tv.ui.components.MDBListRatingsRow
 import com.nuvio.tv.ui.components.SynopsisDescription
 import com.nuvio.tv.ui.theme.NuvioTheme
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GetApp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Stop
@@ -106,6 +109,7 @@ fun HeroContentSection(
     onPlayClick: () -> Unit,
     isPlayEnabled: Boolean = true,
     onPlayLongPress: (() -> Unit)? = null,
+    onDownloadMovie: (() -> Unit)? = null,
     isInLibrary: Boolean,
     onToggleLibrary: () -> Unit,
     onLibraryLongPress: () -> Unit,
@@ -275,6 +279,15 @@ fun HeroContentSection(
                             }
                         )
 
+                        onDownloadMovie?.let {
+                            ActionIconButton(
+                                icon = Icons.Default.GetApp,
+                                contentDescription = "Download movie",
+                                onClick = it,
+                                onFocused = onHeroActionFocused
+                            )
+                        }
+
                         ActionIconButton(
                             icon = if (isInLibrary) Icons.Default.Check else null,
                             painter = if (!isInLibrary) {
@@ -287,6 +300,20 @@ fun HeroContentSection(
                             onLongPress = onLibraryLongPress,
                             onFocused = onHeroActionFocused
                         )
+
+                        // Live TV fork: the bell puts it on your Calendar (new episodes on Home).
+                        com.nuvio.tv.livetv.calendar.rememberCalendarBell(meta)?.let { bell ->
+                            ActionIconButton(
+                                icon = if (bell.on) Icons.Default.NotificationsActive
+                                else Icons.Default.NotificationsNone,
+                                contentDescription = if (bell.on) "Turn off the bell" else "Ring the bell: new episodes on Home and in your Calendar",
+                                onClick = bell.toggle,
+                                selected = bell.on,
+                                selectedContainerColor = Color.White,
+                                selectedContentColor = Color.Black,
+                                onFocused = onHeroActionFocused
+                            )
+                        }
 
                         if (meta.isWatchedAsOneItem()) {
                             ActionIconButton(
@@ -341,6 +368,9 @@ fun HeroContentSection(
                     }
 
                     Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
+
+                    // Live TV fork: when the next episode airs (and Record, when it's in your guide).
+                    com.nuvio.tv.livetv.calendar.CalendarNextLine(meta = meta, onFocused = onHeroActionFocused)
 
                     // Director/Writer line above description
                     if (!creditLine.isNullOrBlank()) {

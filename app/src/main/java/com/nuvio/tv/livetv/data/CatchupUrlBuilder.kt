@@ -12,6 +12,11 @@ import java.util.TimeZone
  */
 object CatchupUrlBuilder {
 
+    fun isAvailable(channel: com.nuvio.tv.livetv.model.LiveChannel, program: com.nuvio.tv.livetv.model.EpgProgram, nowMs: Long): Boolean =
+        program.channelNameSchedule == null && isAvailable(channel.catchup, program.startMs, nowMs) &&
+            (channel.stalkerRef == null || (!program.providerProgramId.isNullOrBlank() &&
+                program.providerSourceIdentity == channel.stalkerRef.sourceIdentity))
+
     fun isAvailable(catchup: CatchupInfo?, programStartMs: Long, nowMs: Long): Boolean {
         if (catchup == null) return false
         if (programStartMs >= nowMs) return false
@@ -40,20 +45,25 @@ object CatchupUrlBuilder {
         // Xtream-style links (server/user/pass/id) whose playlist doesn't say which kind of
         // catch-up: they use Xtream's /timeshift/ links, like TiviMate assumes.
         val xtreamGuess = { xtream(liveUrl, startMsC, duration, preferHls, serverTimezone) }
+        // Playlists with their own catch-up link (catchup-source): the times written in it go
+        // by the server's clock when it's known, like the links built here (before, they always
+        // went by this TV's clock, so a server in another time zone replayed a show hours off).
+        val zone = serverTimezone?.takeIf { it.isNotBlank() }?.let { TimeZone.getTimeZone(it) }
+        val fillIn = { t: String -> fill(t, start, end, now, duration, zone) }
         return when (catchup.type) {
-            "append" -> catchup.source?.let { liveUrl + fill(it, start, end, now, duration) }
+            "append" -> catchup.source?.let { liveUrl + fillIn(it) }
             "default" -> {
                 val src = catchup.source
                 when {
                     src.isNullOrBlank() -> xtreamGuess() ?: shift(liveUrl, start, now)
-                    src.startsWith("http", ignoreCase = true) -> fill(src, start, end, now, duration)
-                    else -> liveUrl + fill(src, start, end, now, duration)
+                    src.startsWith("http", ignoreCase = true) -> fillIn(src)
+                    else -> liveUrl + fillIn(src)
                 }
             }
             "shift", "timeshift" -> if (catchup.source.isNullOrBlank()) xtreamGuess() ?: shift(liveUrl, start, now) else shift(liveUrl, start, now)
             "flussonic", "flussonic-hls", "flussonic-ts", "fs" -> flussonic(liveUrl, start, duration)
             "xc", "xtream" -> xtream(liveUrl, startMsC, duration, preferHls, serverTimezone)
-            else -> catchup.source?.let { fill(it, start, end, now, duration) }
+            else -> catchup.source?.let { fillIn(it) }
         }
     }
 
@@ -132,20 +142,72 @@ object CatchupUrlBuilder {
         }
         // timeshift.php form (some panels only answer this).
         out += "$host/streaming/timeshift.php?username=$user&password=$pass&stream=$id&start=$stamp&duration=$minutes"
-        // Same request with the time written in the other clock (server vs device).
-        val fmt = SimpleDateFormat("yyyy-MM-dd:HH-mm", Locale.US)
+        // Same request with the time written in the other clock (server vs device). Only a guess
+        // for when the server's time zone isn't known: once it is known the first link already
+        // has the right time, and this one could only land on a show from hours earlier or later.
         val serverZone = serverTimezone?.takeIf { it.isNotBlank() }?.let { java.util.TimeZone.getTimeZone(it) }
-        fmt.timeZone = serverZone ?: java.util.TimeZone.getDefault()
-        val startMs = runCatching { fmt.parse(stamp)?.time }.getOrNull()
-        if (startMs != null) {
-            val other = SimpleDateFormat("yyyy-MM-dd:HH-mm", Locale.US).apply {
-                timeZone = if (serverZone != null) java.util.TimeZone.getDefault() else java.util.TimeZone.getTimeZone("UTC")
-            }.format(Date(startMs))
-            if (other != stamp) out += "$host/timeshift/$user/$pass/$minutes/$other/$id${ext.ifEmpty { ".ts" }}$query"
+        if (serverZone == null) {
+            val fmt = SimpleDateFormat("yyyy-MM-dd:HH-mm", Locale.US)
+            fmt.timeZone = java.util.TimeZone.getDefault()
+            val startMs = runCatching { fmt.parse(stamp)?.time }.getOrNull()
+            if (startMs != null) {
+                val other = SimpleDateFormat("yyyy-MM-dd:HH-mm", Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }.format(Date(startMs))
+                if (other != stamp) out += "$host/timeshift/$user/$pass/$minutes/$other/$id${ext.ifEmpty { ".ts" }}$query"
+            }
         }
         out.remove(url)
         return out.toList()
     }
+
+    /** The start time written in a catch-up link (Xtream timeshift or timeshift.php), or null for other kinds. */
+    fun askedStamp(url: String): String? =
+        Regex("""\d{4}-\d{2}-\d{2}:\d{2}-\d{2}""").find(url)?.value
+
+    /**
+     * Xtream replay links name a whole minute (9:10, never 9:10:45): the replay really starts
+     * at the start of that minute.
+     */
+    fun wholeMinutes(url: String): Boolean {
+        val path = url.substringBefore('?')
+        return TIMESHIFT_PATH.containsMatchIn(path) || path.endsWith("timeshift.php", ignoreCase = true)
+    }
+
+    /**
+     * Which kind of link [url] is, next to the first link tried ([primary]): "php" (the
+     * timeshift.php form), or "hls" / "ts", plus "+clock" when the time is written in the other
+     * clock and "+short" when it asks for a shorter window. Used to remember, per provider, the
+     * kind that worked, so the next replay (or skip) goes straight to it.
+     */
+    fun linkForm(url: String, primary: String): String {
+        val path = url.substringBefore('?')
+        if (path.endsWith("timeshift.php", ignoreCase = true)) return "php"
+        val ext = if (path.endsWith(".m3u8", ignoreCase = true)) "hls" else "ts"
+        val m = TIMESHIFT_PATH.find(path)
+        val pm = TIMESHIFT_PATH.find(primary.substringBefore('?'))
+        val clock = if (m != null && pm != null && m.groupValues[2] != pm.groupValues[2]) "+clock" else ""
+        val short = if (m != null && pm != null &&
+            (m.groupValues[1].toLongOrNull() ?: 0) < (pm.groupValues[1].toLongOrNull() ?: 0)) "+short" else ""
+        return ext + clock + short
+    }
+
+    /**
+     * [primary] and its [alternatives] in the order to try them: the kind of link that worked
+     * last time on this provider ([form], from [linkForm]) first.
+     */
+    fun preferForm(primary: String, alternatives: List<String>, form: String?): List<String> {
+        val all = listOf(primary) + alternatives
+        if (form == null) return all
+        // HLS switched off for this provider (it failed there): don't go back to it.
+        if (form.startsWith("hls") && !primary.substringBefore('?').endsWith(".m3u8", ignoreCase = true)) return all
+        val pick = all.firstOrNull { linkForm(it, primary) == form }
+            ?: all.firstOrNull { linkForm(it, primary) == form.replace("+short", "") }
+            ?: return all
+        return listOf(pick) + all.filter { it != pick }
+    }
+
+    private val TIMESHIFT_PATH = Regex("""/timeshift/[^/]+/[^/]+/(\d+)/([0-9-]+:[0-9-]+)/\d+""", RegexOption.IGNORE_CASE)
 
     /** The TS version of an Xtream HLS catch-up link, for panels that don't offer HLS. */
     fun tsFallback(url: String): String? {
@@ -154,8 +216,16 @@ object CatchupUrlBuilder {
         return path.dropLast(".m3u8".length) + ".ts" + url.substring(path.length)
     }
 
-    internal fun fill(template: String, start: Long, end: Long, now: Long, duration: Long): String {
+    internal fun fill(
+        template: String, start: Long, end: Long, now: Long, duration: Long,
+        /** The server's time zone, when known (Xtream servers). */
+        serverZone: TimeZone? = null
+    ): String {
         var out = template
+        // Xtream replay links (/timeshift/…, timeshift.php) name the start in the server's own
+        // time, so their formatted dates are written in it. Other links keep UTC, as before.
+        val xtreamLink = template.contains("/timeshift/", ignoreCase = true) || template.contains("timeshift.php", ignoreCase = true)
+        val formatZone = if (serverZone != null && xtreamLink) serverZone else TimeZone.getTimeZone("UTC")
         // {utc:YmdHMS} / ${start:Y-m-d} style formatted dates. (Every "}" escaped: Android's regex
         // engine rejects a bare one, which closed the app, though desktop Java accepts it.)
         out = Regex("""\$?\{(utc|start|utcend|end|lutc|now|timestamp):([^}]+)\}""").replace(out) { m ->
@@ -164,7 +234,7 @@ object CatchupUrlBuilder {
                 "lutc", "now", "timestamp" -> now
                 else -> start
             }
-            formatPattern(m.groupValues[2], epoch)
+            formatPattern(m.groupValues[2], epoch, formatZone)
         }
         out = Regex("""\$?\{duration:(\d+)\}""").replace(out) { m ->
             val divisor = m.groupValues[1].toLongOrNull()?.coerceAtLeast(1) ?: 1
@@ -183,8 +253,9 @@ object CatchupUrlBuilder {
         simple.forEach { (k, v) ->
             out = out.replace("\${$k}", v.toString()).replace("{$k}", v.toString())
         }
-        // Bare {Y}{m}{d}{H}{M}{S} refer to the program start in local time.
-        val cal = java.util.Calendar.getInstance().apply { timeInMillis = start * 1000 }
+        // Bare {Y}{m}{d}{H}{M}{S} refer to the program start in local time: the server's, when
+        // known (that's the clock the server reads them in), otherwise this TV's.
+        val cal = java.util.Calendar.getInstance(serverZone ?: TimeZone.getDefault()).apply { timeInMillis = start * 1000 }
         out = out
             .replace("{Y}", "%04d".format(cal.get(java.util.Calendar.YEAR)))
             .replace("{m}", "%02d".format(cal.get(java.util.Calendar.MONTH) + 1))
@@ -195,7 +266,7 @@ object CatchupUrlBuilder {
         return out
     }
 
-    private fun formatPattern(pattern: String, epochSec: Long): String {
+    private fun formatPattern(pattern: String, epochSec: Long, zone: TimeZone): String {
         val javaPattern = buildString {
             pattern.forEach { c ->
                 append(
@@ -208,7 +279,7 @@ object CatchupUrlBuilder {
             }
         }
         return runCatching {
-            SimpleDateFormat(javaPattern, Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+            SimpleDateFormat(javaPattern, Locale.US).apply { timeZone = zone }
                 .format(Date(epochSec * 1000))
         }.getOrDefault(epochSec.toString())
     }

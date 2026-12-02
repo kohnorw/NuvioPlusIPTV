@@ -129,7 +129,7 @@ internal fun DetailChildHost(
                 content(childNav)
             }
         }
-        if (overlayVisible) {
+        if (overlayVisible && !showingChild) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -227,16 +227,20 @@ internal fun DetailChildHost(
                             type = NavType.StringType
                             nullable = true
                             defaultValue = "false"
+                        },
+                        navArgument("chooseDownloadEpisode") {
+                            type = NavType.StringType
+                            defaultValue = "false"
                         }
                     )
                 ) { nestedEntry ->
                     val nestedArgs = nestedEntry.arguments
-                    Box(modifier = Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
                     MetaDetailsScreen(
                         viewModel = hiltViewModel(nestedEntry),
                         heroBackdropUrl = nestedArgs?.getString("heroBackdropUrl")?.takeIf { it.isNotBlank() },
                         playOnLoad = nestedArgs?.getString("playOnLoad")?.toBooleanStrictOrNull() == true,
                         playOnLoadManually = nestedArgs?.getString("manualSelection")?.toBooleanStrictOrNull() == true,
+                        onDownload = { meta, video -> parentNavController.navigate(catalogDownloadRoute(meta, video)) },
                         onBackPress = { childNav.popBackStack() },
                         onNavigateToCastDetail = { personId, personName, preferCrew ->
                             childNav.navigate(Screen.CastDetail.createRoute(personId, personName, preferCrew))
@@ -270,7 +274,6 @@ internal fun DetailChildHost(
                             )
                         }
                     )
-                    }
                 }
             }
         }

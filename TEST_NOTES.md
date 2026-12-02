@@ -1,0 +1,22 @@
+# Test build notes
+
+<!--
+What's changed on dev since the last test build. When Build Test App's "What changed" box is left
+empty, the test build uses this list (headings with nothing under them are left out), and then
+removes the lines it used, so the next test build only shows what's new since. Add lines under the
+headings as changes land on dev. Typing in the box uses the box instead and leaves this file alone.
+-->
+
+## Live TV
+
+## Rewind Anytime
+
+## Recordings
+- Recordings row on Home: the top of the screen shows the show's full details (backdrop, logo, description, genres, rating); a recorded show's folder card now shows the show's description
+
+## Sports
+
+
+## Other
+- Downloaded row on Home: the top of the screen now shows the movie or show's backdrop, logo, description and details like other rows
+- Opening a show's folder from the Downloaded or Recordings row on Home: Back from the folder goes straight back to Home

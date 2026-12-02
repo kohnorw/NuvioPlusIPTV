@@ -75,6 +75,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
+import coil3.Image
 import coil3.compose.AsyncImage
 import com.nuvio.tv.domain.model.CollectionFolder
 import com.nuvio.tv.domain.model.CardDepthSurface
@@ -95,6 +96,7 @@ import com.nuvio.tv.ui.components.PosterCardStyle
 import com.nuvio.tv.ui.components.collectionFolderCardImageUrl
 import com.nuvio.tv.ui.components.nuvioCardDepth
 import com.nuvio.tv.ui.components.rememberArtworkBackedCardGlow
+import com.nuvio.tv.ui.components.rememberCollectionFolderCover
 
 @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -108,6 +110,8 @@ fun GridHomeContent(
     showContinueWatchingManualPlayOption: Boolean = false,
     onNavigateToCatalogSeeAll: (String, String, String) -> Unit,
     onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
+    /** Holding OK on a collection folder (null = nothing happens, as on Home). */
+    onFolderLongPress: ((String, String) -> Unit)? = null,
     onRemoveContinueWatching: (String, Int?, Int?, Boolean) -> Unit,
     onMarkContinueWatchingWatched: (ContinueWatchingItem) -> Unit = {},
     isCatalogItemWatched: (MetaPreview) -> Boolean = { false },
@@ -340,6 +344,7 @@ fun GridHomeContent(
                 is GridItem.SeeAll -> "see_all_${item.addonBaseUrl.hashCode()}_${item.catalogId}_${item.addonId}_${item.type}"
                 is GridItem.CollectionHeader -> "col_header_${item.collectionId}"
                 is GridItem.CollectionFolder -> "col_folder_${item.collectionId}_${item.folder.id}"
+                is GridItem.LiveRow -> item.key
             }
             item to key
         }
@@ -349,7 +354,7 @@ fun GridHomeContent(
     // are "pre-section" items (e.g. Hero). Continue Watching goes between them and the rest.
     val firstSectionIndex = remember(gridItemsWithKeys) {
         gridItemsWithKeys.indexOfFirst { (item, _) ->
-            item is GridItem.SectionDivider || item is GridItem.CollectionHeader
+            item is GridItem.SectionDivider || item is GridItem.CollectionHeader || item is GridItem.LiveRow
         }
     }
     val preItems = remember(gridItemsWithKeys, firstSectionIndex) {
@@ -400,13 +405,13 @@ fun GridHomeContent(
             var i = 0
             while (i < postItems.size) {
                 val (item, _) = postItems[i]
-                if (item is GridItem.SectionDivider || item is GridItem.CollectionHeader) {
+                if (item is GridItem.SectionDivider || item is GridItem.CollectionHeader || item is GridItem.LiveRow) {
                     // Collect all items in this section
                     result.add(postItems[i])
                     i++
                     val sectionContent = mutableListOf<Pair<GridItem, String>>()
                     var seeAllItem: Pair<GridItem, String>? = null
-                    while (i < postItems.size && postItems[i].first !is GridItem.SectionDivider && postItems[i].first !is GridItem.CollectionHeader) {
+                    while (i < postItems.size && postItems[i].first !is GridItem.SectionDivider && postItems[i].first !is GridItem.CollectionHeader && postItems[i].first !is GridItem.LiveRow) {
                         if (postItems[i].first is GridItem.SeeAll) {
                             seeAllItem = postItems[i]
                         } else if (postItems[i].first is GridItem.Content) {
@@ -480,7 +485,7 @@ fun GridHomeContent(
                     key = { it.second },
                     span = { pair ->
                         val spanCount = when (pair.first) {
-                            is GridItem.Hero, is GridItem.SectionDivider, is GridItem.CollectionHeader -> maxLineSpan
+                            is GridItem.Hero, is GridItem.SectionDivider, is GridItem.CollectionHeader, is GridItem.LiveRow -> maxLineSpan
                             else -> 1
                         }
                         GridItemSpan(spanCount)
@@ -493,6 +498,7 @@ fun GridHomeContent(
                             is GridItem.SeeAll -> "see_all"
                             is GridItem.CollectionHeader -> "collection_header"
                             is GridItem.CollectionFolder -> "collection_folder"
+                            is GridItem.LiveRow -> "live_home_row"
                         }
                     }
                 ) { (gridItem, itemKey) ->
@@ -693,7 +699,7 @@ fun GridHomeContent(
                     key = { it.second },
                     span = { pair ->
                         val spanCount = when (pair.first) {
-                            is GridItem.Hero, is GridItem.SectionDivider, is GridItem.CollectionHeader -> maxLineSpan
+                            is GridItem.Hero, is GridItem.SectionDivider, is GridItem.CollectionHeader, is GridItem.LiveRow -> maxLineSpan
                             else -> 1
                         }
                         GridItemSpan(spanCount)
@@ -706,6 +712,7 @@ fun GridHomeContent(
                             is GridItem.SeeAll -> "see_all"
                             is GridItem.CollectionHeader -> "collection_header"
                             is GridItem.CollectionFolder -> "collection_folder"
+                            is GridItem.LiveRow -> "live_home_row"
                         }
                     }
                 ) { (gridItem, itemKey) ->
@@ -846,6 +853,21 @@ fun GridHomeContent(
                         SectionDivider(catalogName = gridItem.title)
                     }
 
+                    // Live TV fork: a Live TV or Sports row across the grid, sized like its posters.
+                    is GridItem.LiveRow -> {
+                        com.nuvio.tv.livetv.home.HomeLiveRowSection(
+                            rowKey = gridItem.key,
+                            style = com.nuvio.tv.livetv.home.HomeLiveRowStyle.fromPoster(
+                                posterWidth = posterCardStyle.width,
+                                posterHeight = posterCardStyle.height,
+                                startPadding = 0.dp,
+                                cornerRadius = posterCardStyle.cornerRadius,
+                                titleStyle = MaterialTheme.typography.headlineMedium,
+                                cardSpacing = NuvioTheme.spacing.md
+                            ).copy(landscape = globalLandscape)
+                        )
+                    }
+
                     is GridItem.CollectionFolder -> {
                         GridCollectionFolderCard(
                             folder = gridItem.folder,
@@ -858,6 +880,9 @@ fun GridHomeContent(
                                 {
                                     onNavigateToFolderDetail(gridItem.collectionId, gridItem.folder.id)
                                 }
+                            },
+                            onLongClick = onFolderLongPress?.let { longPress ->
+                                remember(gridItem.collectionId, gridItem.folder.id, longPress) { { longPress(gridItem.collectionId, gridItem.folder.id) } }
                             }
                         )
                     }
@@ -1053,13 +1078,18 @@ private fun GridCollectionFolderCard(
     onClick: () -> Unit,
     focusRequester: FocusRequester? = null,
     onFocused: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null
 ) {
     val cardShape = RoundedCornerShape(posterCardStyle.cornerRadius)
     val cardDepthStyle = LocalCardDepthStyle.current
     var isFocused by remember { mutableStateOf(false) }
+    val activeImageUrl = collectionFolderCardImageUrl(folder, isFocused)
+    val coverRequest = rememberCollectionFolderCover(activeImageUrl)
+    val loadedCover = remember(activeImageUrl) { mutableStateOf<Image?>(null) }
     val cardGlow = rememberArtworkBackedCardGlow(
-        imageUrl = folder.coverImageUrl,
+        cover = loadedCover.value,
+        isFocused = isFocused,
         fallbackSeed = "$collectionTitle:${folder.title}:${folder.coverEmoji.orEmpty()}",
         enabled = focusGlowEnabled
     )
@@ -1070,6 +1100,7 @@ private fun GridCollectionFolderCard(
     }
     Card(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(folderAspectRatio)
@@ -1102,14 +1133,16 @@ private fun GridCollectionFolderCard(
                     style = cardDepthStyle
                 )
         ) {
-            val activeImageUrl = collectionFolderCardImageUrl(folder, isFocused)
-            if (!activeImageUrl.isNullOrBlank()) {
+            if (coverRequest != null) {
                 AsyncImage(
-                    model = activeImageUrl,
+                    model = coverRequest,
                     contentDescription = folder.title,
                     modifier = Modifier.fillMaxSize().clip(cardShape),
-                    contentScale = ContentScale.FillBounds
+                    contentScale = ContentScale.FillBounds,
+                    onSuccess = { loadedCover.value = it.result.image }
                 )
+            } else if (folder.textCardTint != null) {
+                com.nuvio.tv.ui.components.TextFolderCardFace(title = folder.title, tint = folder.textCardTint, locked = folder.textCardLocked)
             } else if (!folder.coverEmoji.isNullOrBlank()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(text = folder.coverEmoji, fontSize = 36.sp)

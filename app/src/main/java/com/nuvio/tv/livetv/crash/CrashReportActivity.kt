@@ -21,6 +21,13 @@ import android.widget.TextView
  */
 class CrashReportActivity : Activity() {
 
+    private var server: ReportServer.Handle? = null
+
+    override fun onDestroy() {
+        server?.stop()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val report = intent.getStringExtra(CrashCatcher.EXTRA_REPORT)
@@ -30,23 +37,32 @@ class CrashReportActivity : Activity() {
         fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
         val title = TextView(this).apply {
-            text = "Nuvio + IPTV stopped"
+            text = when {
+                report.startsWith(CrashCatcher.RECOVERED_HEADING) -> "Movie startup freeze recovered"
+                report.startsWith(CrashCatcher.SLOW_START_HEADING) -> "Slow movie startup"
+                else -> "Nuvio + IPTV stopped"
+            }
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val hint = TextView(this).apply {
-            text = "Scan the code with your phone's camera to copy this report (app version, device and " +
-                "what went wrong), then send it to whoever maintains this build. Or take a photo of " +
-                "this screen. Use up/down to scroll."
+            text = "To send this report: put your phone on the same Wi-Fi as this TV, scan the code with " +
+                "your phone's camera, tap Copy short report and paste it in your message. No Wi-Fi? Take a " +
+                "photo of this screen instead. Use up/down to scroll."
             setTextColor(Color.parseColor("#B0B0B8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(0, dp(6), dp(16), dp(12))
         }
         // The important part (version, device, root cause) as a QR code; a QR code holds about
         // 2,000 characters comfortably, so the full trace stays on screen only.
+        // The whole report is a web page on the home network (opened from a phone on the same
+        // Wi-Fi); the code holds its address. Without a network, the start of the report instead.
+        server = ReportServer.start("Nuvio + IPTV crash report", short = { shortCrash(report) }) { report }
         val summary = report.substringBefore("FULL TRACE:").trim().take(1_800)
-        val qr = runCatching { com.nuvio.tv.core.qr.QrCodeGenerator.generate(summary, dp(200)) }.getOrNull()
+        val qr = runCatching {
+            com.nuvio.tv.core.qr.QrCodeGenerator.generate(server?.url ?: summary, dp(200))
+        }.getOrNull()
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -123,4 +139,58 @@ class CrashReportActivity : Activity() {
         scroll.requestFocus()
         scroll.nextFocusDownId = View.NO_ID
     }
+}
+
+/**
+ * A crash or freeze report cut down to fit one Discord message: the version, device and what
+ * happened stay; of the stack, the app's own lines stay and Android's own plumbing (the same in
+ * every report) is folded into one line; the repeated full trace keeps only its "Caused by" lines.
+ */
+internal fun shortCrash(report: String, limit: Int = 1_900): String {
+    val system = listOf("android.", "com.android.", "java.lang.reflect.", "dalvik.", "libcore.", "sun.", "java.lang.Thread.run", "java.util.concurrent.")
+    val out = ArrayList<String>()
+    var frames = 0
+    var folded = 0
+    var inFull = false
+    fun flushFold() { if (folded > 0) { out += "    … $folded Android lines"; folded = 0 } }
+    for (raw in report.lines()) {
+        val line = raw.trimEnd()
+        if (line.startsWith("FULL TRACE:")) { flushFold(); inFull = true; continue }
+        if (inFull) {
+            if (line.trimStart().startsWith("Caused by:")) out += line.trim()
+            continue
+        }
+        val t = line.trim()
+        if (t.startsWith("at ") || t.startsWith("- ") || t.startsWith("native:")) {
+            frames++
+            val where = t.removePrefix("at ").trim()
+            // The first lines show where it happened: always kept. After those, only the app's own.
+            if (frames > 8 && system.any { where.startsWith(it) }) { folded++; continue }
+            if (frames > 30) { folded++; continue }
+            flushFold()
+            out += line
+        } else {
+            flushFold()
+            if (t.isNotEmpty() || out.lastOrNull()?.isNotEmpty() == true) out += line
+        }
+    }
+    flushFold()
+    var text = out.joinToString("\n").trim()
+    if (text.length > limit) {
+        val cutoff = limit - 3
+        // If the cutoff falls inside the movie timeline, keep the last observed milestone as
+        // well as the start. This is often where the spinner stopped making progress.
+        val lineStart = text.lastIndexOf('\n', cutoff) + 1
+        if (text.startsWith("+0 start · ", lineStart)) {
+            val lineEnd = text.indexOf('\n', cutoff).let { if (it < 0) text.length else it }
+            val lastStep = text.lastIndexOf(" · ", lineEnd - 1)
+            if (lastStep in lineStart until lineEnd) {
+                val tail = " …" + text.substring(lastStep, lineEnd)
+                val keepThrough = text.lastIndexOf(" · ", cutoff - tail.length)
+                if (keepThrough > lineStart) return text.take(keepThrough) + tail + "..."
+            }
+        }
+        text = text.take(cutoff) + "..."
+    }
+    return text
 }

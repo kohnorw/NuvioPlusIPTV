@@ -944,6 +944,7 @@
     <string name="subtitle_style_defaults">Domyślne</string>
     <string name="subtitle_style_on">Wł.</string>
     <string name="subtitle_style_off">Wył.</string>
+    <string name="subtitle_style_customize_ass">Dostosuj styl ASS/SSA</string>
     <string name="panel_failed_load_streams">Nie udało się załadować strumieni</string>
     <string name="panel_failed_load_episodes">Nie udało się załadować odcinków</string>
 
@@ -3612,4 +3613,6 @@
     <string name="cd_emoji_option">Emoji %1$s</string>
     <string name="cd_trailer_controls">Sterowanie zwiastunem</string>
     <string name="cd_seek_bar">Pasek przewijania</string>
+    <string name="settings_home_screen_rows">Rzędy ekranu głównego</string>
+    <string name="settings_home_screen_rows_subtitle">Wybierz kolejność rzędów na ekranie głównym</string>
 </resources>

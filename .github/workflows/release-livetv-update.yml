@@ -74,6 +74,14 @@ jobs:
           java-version: "17"
           cache: gradle
 
+      - name: Make sure CMake 3.22.1 is installed
+        run: |
+          # homelessbrian's recording compression and VPN are native code built with CMake.
+          if [ ! -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "cmake;3.22.1"
+          fi
+          ls "$ANDROID_HOME/cmake"
+
       - name: Write app keys
         env:
           # Falls back to Nuvio's public server and publishable key (the same ones nuvio-bridge uses).
@@ -160,6 +168,14 @@ jobs:
           done
           ls -la out
 
+      # The VPN builds OpenVPN 2 into the app, and its licence (GPL) means its source goes out
+      # with every release. Branches without the VPN code skip this.
+      - name: Package OpenVPN 2 corresponding source
+        run: |
+          if [ -f vpn-android/ci/package-openvpn2-sources.py ]; then
+            python3 vpn-android/ci/package-openvpn2-sources.py --output out/openvpn2-corresponding-source.tar.gz
+          fi
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -168,7 +184,9 @@ jobs:
           name: Nuvio + IPTV ${{ steps.version.outputs.version }}
           prerelease: ${{ contains(steps.version.outputs.version, '-stable.') == false }}
           make_latest: ${{ contains(steps.version.outputs.version, '-stable.') }}
-          files: out/*.apk
+          files: |
+            out/*.apk
+            out/openvpn2-corresponding-source.tar.gz
           body: |
             Nuvio + IPTV update ${{ steps.version.outputs.version }}.
 

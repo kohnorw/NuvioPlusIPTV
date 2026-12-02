@@ -55,7 +55,7 @@ internal object PlayerPlaybackNetworking {
         }
         OkHttpClient.Builder()
             .dispatcher(dispatcher)
-            .dns(IPv4FirstDns())
+            .dns(IPv4FirstDns(com.nuvio.tv.livetv.data.ForkDns.playback))
             .socketFactory(PlaybackSocketFactory)
             .eventListenerFactory(PlaybackConnectionEvents)
             .sslSocketFactory(sslContext.socketFactory, trustAllManager)
@@ -82,7 +82,7 @@ internal object PlayerPlaybackNetworking {
         }
         OkHttpClient.Builder()
             .dispatcher(dispatcher)
-            .dns(IPv4FirstDns())
+            .dns(IPv4FirstDns(com.nuvio.tv.livetv.data.ForkDns.playback))
             .socketFactory(PlaybackSocketFactory)
             .eventListenerFactory(PlaybackConnectionEvents)
             .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
@@ -98,7 +98,7 @@ internal object PlayerPlaybackNetworking {
                     chain.proceed(request)
                 } catch (e: SSLException) {
                     // Fallback to trust-all client if standard system SSL fails (e.g. self-signed local server)
-                    trustAllPlaybackHttpClient.newCall(request).execute()
+                    com.nuvio.vpn.android.VpnHttpClient.wrap(trustAllPlaybackHttpClient).newCall(request).execute()
                 }
             }
             .build()
@@ -147,6 +147,17 @@ internal object PlayerPlaybackNetworking {
         }
     }
 
+    internal fun withHttp2On403Fallback(http1Client: OkHttpClient): OkHttpClient {
+        // Same client (same interceptors, pool and dispatcher) but allowed to negotiate HTTP/2.
+        // It does not contain the retry interceptor below, so it cannot loop.
+        val http2Client = http1Client.newBuilder()
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .build()
+        return http1Client.newBuilder()
+            .addInterceptor(Http2On403Interceptor(http2Client))
+            .build()
+    }
+
     fun createHttpClient(
         defaultHeaders: Map<String, String> = emptyMap(),
         useLongReadTimeout: Boolean = false
@@ -173,14 +184,7 @@ internal object PlayerPlaybackNetworking {
             .build()
         if (proxyHeaders.isEmpty()) return http1Client
 
-        // Same client (same proxyHeaders network interceptor, pool and dispatcher) but allowed to
-        // negotiate HTTP/2. It does not contain the retry interceptor below, so it cannot loop.
-        val http2Client = http1Client.newBuilder()
-            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-            .build()
-        return http1Client.newBuilder()
-            .addInterceptor(Http2On403Interceptor(http2Client))
-            .build()
+        return withHttp2On403Fallback(http1Client)
     }
 
     @UnstableApi
@@ -198,7 +202,7 @@ internal object PlayerPlaybackNetworking {
             }
         }.toMap()
         val client = createHttpClient(requestHeaders, useLongReadTimeout)
-        val httpFactory = OkHttpDataSource.Factory(client).apply {
+        val httpFactory = OkHttpDataSource.Factory(com.nuvio.vpn.android.VpnHttpClient.wrap(client)).apply {
             setDefaultRequestProperties(requestHeaders)
             if (requestHeaders.none { it.key.equals("User-Agent", ignoreCase = true) }) {
                 setUserAgent(PlayerMediaSourceFactory.DEFAULT_USER_AGENT)
@@ -223,7 +227,7 @@ internal object PlayerPlaybackNetworking {
         readTimeoutMs: Int,
         range: String? = null
     ): HttpURLConnection {
-        return (URL(url).openConnection() as HttpURLConnection).apply {
+        return com.nuvio.vpn.android.VpnHttpClient.openConnection(URL(url)).apply {
             instanceFollowRedirects = true
             connectTimeout = connectTimeoutMs
             readTimeout = readTimeoutMs

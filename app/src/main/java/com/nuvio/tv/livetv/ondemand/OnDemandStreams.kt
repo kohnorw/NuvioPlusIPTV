@@ -7,12 +7,14 @@ import com.nuvio.tv.domain.model.AddonStreams
 import com.nuvio.tv.domain.model.ProxyHeaders
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.StreamBehaviorHints
+import com.nuvio.tv.livetv.model.SourceLookupReport
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 
@@ -50,6 +52,22 @@ object OnDemandStreams {
     @Volatile
     var autoPlayAllowed: Boolean = false
 
+    /**
+     * Which On Demand title each provider copy in the stream list is, so the download list can hand
+     * it to the On Demand downloader (it rechecks visibility, parental locks and the provider login).
+     * Memory only, newest few hundred: a copy's link can hold the provider login.
+     */
+    private val copies = object : LinkedHashMap<String, PlaylistDownloadPick>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PlaylistDownloadPick>?) = size > 300
+    }
+
+    /** The On Demand title to download for one of your provider's copies, or null for any other stream. */
+    internal fun downloadPick(stream: Stream): PlaylistDownloadPick? {
+        if (stream.addonName != GROUP_NAME) return null
+        val url = stream.url ?: return null
+        return synchronized(copies) { copies[url] }
+    }
+
     /** Where the On Demand tab goes ("FIRST", "AFTER_FIRST" or "LAST"), kept up to date from settings. */
     @Volatile
     var tabPosition: String = "LAST"
@@ -85,16 +103,34 @@ object OnDemandStreams {
             val found = runCatching { lookup(entry, type, videoId, season, episode, title, year) }.getOrDefault(emptyList())
             if (found.isNotEmpty()) emit(found to position)
         }
-        return combine(source, onDemand) { result, (extra, position) ->
+        val label = SourceLookupReport.label(type, season, episode)
+        return combineResults(source, onDemand) { reason ->
+            SourceLookupReport.record(label, "On Demand only: $reason")
+        }
+    }
+
+    internal fun combineResults(
+        source: Flow<NetworkResult<List<AddonStreams>>>,
+        onDemand: Flow<Pair<List<Stream>, String>>,
+        reportOnDemandOnly: (String) -> Unit
+    ): Flow<NetworkResult<List<AddonStreams>>> = flow {
+        var previousReason: String? = null
+        emitAll(combine(source, onDemand) { result, (extra, position) ->
+            val reason = when {
+                extra.isEmpty() -> null
+                result is NetworkResult.Error -> "source search returned an error"
+                result is NetworkResult.Success && result.data.all { it.streams.isEmpty() } -> "source search returned no streams"
+                else -> null
+            }
+            if (reason != null && reason != previousReason) reportOnDemandOnly(reason)
+            previousReason = reason
             when {
                 extra.isEmpty() -> result
                 result is NetworkResult.Success -> NetworkResult.Success(place(result.data, AddonStreams(GROUP_NAME, null, extra), position))
-                // No addon found anything (or they failed): your provider's copy is still offered,
-                // instead of "playback unavailable".
                 result is NetworkResult.Error -> NetworkResult.Success(listOf(AddonStreams(GROUP_NAME, null, extra)))
                 else -> result
             }
-        }
+        })
     }
 
     private suspend fun lookup(
@@ -106,11 +142,12 @@ object OnDemandStreams {
         title: String,
         year: String?
     ): List<Stream> {
-        val show = runCatching { entry.liveTvPreferences().settings.first().onDemandInStreams }.getOrDefault(true)
+        val show = runCatching { entry.liveTvPreferences().settings.first().let { it.onDemandInStreams && it.onDemandEnabled } }.getOrDefault(true)
         if (!show) return emptyList()
         val repo = entry.onDemandRepository()
         repo.start()
-        if (!repo.hasContent.value) return emptyList()
+        // Looked up now if the start-up check hasn't got to it yet (it used to mean "none").
+        if (!repo.contentReady()) return emptyList()
         val base = videoId.substringBefore(':')
         val tmdbId = when {
             base.startsWith("tmdb", ignoreCase = true) -> videoId.substringAfter("tmdb:").substringBefore(':').takeIf { it.all(Char::isDigit) }
@@ -120,13 +157,19 @@ object OnDemandStreams {
             else -> null
         }
         val sources = repo.sourcesFor(type, tmdbId, title, year?.take(4)?.toIntOrNull(), season, episode)
+        synchronized(copies) {
+            sources.filter { it.uid.isNotEmpty() }.forEach { s ->
+                copies[s.url] = PlaylistDownloadPick(s.uid, s.season, s.episode, s.episodeId)
+            }
+        }
         return sources.map { s ->
             val t = s.tech
-            val quality = t?.quality
+            // The provider's file info when it sends it, otherwise the quality written in the title.
+            val quality = t?.quality ?: nameQuality(s.title)
             Stream(
                 name = listOfNotNull(GROUP_NAME, quality).joinToString("\n"),
                 title = s.label,
-                description = describe(s),
+                description = describe(s, quality),
                 url = s.url,
                 ytId = null,
                 infoHash = null,
@@ -142,12 +185,12 @@ object OnDemandStreams {
                     videoSize = t?.estimatedBytes,
                     // A release-style name, so Nuvio's own badge rules (4K, HEVC, HDR, 5.1…)
                     // recognise the stream the same way they do addon streams.
-                    filename = releaseName(s)
+                    filename = releaseName(s, quality)
                 ),
                 addonName = GROUP_NAME,
                 addonLogo = null,
                 quality = quality,
-                qualityValue = t?.height ?: -1
+                qualityValue = t?.height ?: when (quality) { "4K" -> 2160; "1080p" -> 1080; "720p" -> 720; "SD" -> 480; else -> -1 }
             )
         }
     }
@@ -158,7 +201,23 @@ object OnDemandStreams {
      *   💾 ~5.4 GB | 🗣 English | 📡 My provider
      *   🎞 4K · HEVC · Dolby Vision · 23.98 fps  🔊 E-AC3 5.1
      */
-    private fun describe(s: OnDemandRepository.OnDemandSource): String {
+    /** "4K", "1080p", "720p" or "SD" from a provider's title ("4K-D+ - …", "… FHD", "… 720p"). */
+    private fun nameQuality(name: String): String? {
+        val n = name.lowercase()
+        return when {
+            Regex("""\b(4k|uhd|2160p)\b""").containsMatchIn(n) -> "4K"
+            Regex("""\b(fhd|1080p)\b""").containsMatchIn(n) -> "1080p"
+            Regex("""\b(hd|720p)\b""").containsMatchIn(n) -> "720p"
+            Regex("""\b(sd|480p)\b""").containsMatchIn(n) -> "SD"
+            else -> null
+        }
+    }
+
+    /** "HEVC" when the title says so (used only when the provider sends no file info). */
+    private fun nameCodec(name: String): String? =
+        "HEVC".takeIf { Regex("""\b(hevc|x265|h265)\b""").containsMatchIn(name.lowercase()) }
+
+    private fun describe(s: OnDemandRepository.OnDemandSource, quality: String?): String {
         val t = s.tech
         val head = "🎬 " + s.title + (s.year?.let { " ($it)" } ?: "") + (s.episodeTag?.let { " · $it" } ?: "")
         val line2 = listOfNotNull(
@@ -167,8 +226,8 @@ object OnDemandStreams {
             "📡 ${s.providerName}"
         ).joinToString(" | ")
         val video = listOfNotNull(
-            t?.quality,
-            t?.videoCodec?.let { codecName(it) },
+            quality,
+            t?.videoCodec?.let { codecName(it) } ?: nameCodec(s.title),
             t?.hdr,
             t?.fps?.let { "%.2f fps".format(it).replace(".00", "") }
         ).joinToString(" · ")
@@ -182,16 +241,16 @@ object OnDemandStreams {
     }
 
     /** e.g. "Obsession.2025.2160p.HEVC.DV.EAC3.5.1.mkv" */
-    private fun releaseName(s: OnDemandRepository.OnDemandSource): String {
+    private fun releaseName(s: OnDemandRepository.OnDemandSource, quality: String?): String {
         val t = s.tech
-        val res = when (t?.quality) { "4K" -> "2160p"; "1080p" -> "1080p"; "720p" -> "720p"; "SD" -> "480p"; else -> null }
+        val res = when (quality) { "4K" -> "2160p"; "1080p" -> "1080p"; "720p" -> "720p"; "SD" -> "480p"; else -> null }
         val hdr = when (t?.hdr) { "Dolby Vision" -> "DV"; "HDR10" -> "HDR10"; "HLG" -> "HLG"; else -> null }
         return listOfNotNull(
             s.title.replace(Regex("""[^\p{L}\p{N}]+"""), ".").trim('.'),
             s.year?.toString(),
             s.episodeTag,
             res,
-            t?.videoCodec?.let { codecName(it) },
+            t?.videoCodec?.let { codecName(it) } ?: nameCodec(s.title),
             hdr,
             t?.audioCodec?.let { codecName(it) },
             t?.channels?.let { channelsName(it) }

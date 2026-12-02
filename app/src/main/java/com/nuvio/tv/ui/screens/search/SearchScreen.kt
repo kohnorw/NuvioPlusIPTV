@@ -142,7 +142,7 @@ fun SearchScreen(
     onOpenLiveTv: () -> Unit = {},
     // Live TV fork: your provider's On Demand titles (the On Demand row).
     onOpenOnDemand: (itemId: String, itemType: String, addonBaseUrl: String?, onDemandUid: String) -> Unit = { _, _, _, _ -> },
-    onPlayOnDemand: (url: String, title: String, type: String, poster: String?) -> Unit = { _, _, _, _ -> }
+    onPlayOnDemand: (url: String, title: String, type: String, poster: String?, contentId: String, contentName: String, season: Int?, episode: Int?, episodeName: String?) -> Unit = { _, _, _, _, _, _, _, _, _ -> }
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val watchedMovieIds by viewModel.watchedMovieIds.collectAsState()
@@ -150,6 +150,8 @@ fun SearchScreen(
     val context = LocalContext.current
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    // Leaving Search (a details page, the player): don't let the keyboard follow.
+    com.nuvio.tv.livetv.ui.HideKeyboardOn(onClose = true)
     val strVoiceNoSpeech = stringResource(R.string.search_voice_no_speech)
     val strVoiceMicPermission = stringResource(R.string.search_voice_mic_permission)
     val strVoiceFailed = stringResource(R.string.search_voice_failed)
@@ -898,6 +900,20 @@ fun SearchScreen(
                         }
                     }
 
+                    // Live TV fork: On Demand is still looking (big providers take a few seconds):
+                    // say so, instead of "no results" until its row turns up.
+                    (!searchScope.catalog || (!uiState.isSearching && !hasPendingUnsubmittedQuery)) &&
+                        visibleCatalogRows.isEmpty() &&
+                        liveTvResults.hits.isEmpty() && onDemandResults.items.isEmpty() && onDemandResults.searching -> {
+                        item {
+                            EmptyScreenState(
+                                title = "Still searching…",
+                                subtitle = "Looking through your On Demand movies and series",
+                                icon = Icons.Default.Search
+                            )
+                        }
+                    }
+
                     (!searchScope.catalog || (!uiState.isSearching && !hasPendingUnsubmittedQuery)) &&
                         visibleCatalogRows.isEmpty() &&
                         liveTvResults.hits.isEmpty() && onDemandResults.items.isEmpty() -> {
@@ -1060,6 +1076,7 @@ fun SearchScreen(
 
     val posterOptionsState by viewModel.posterOptions.state.collectAsState()
     com.nuvio.tv.ui.components.posteroptions.PosterOptionsHost(
+        calendarBell = true,
         state = posterOptionsState,
         controller = viewModel.posterOptions,
         onNavigateToDetail = { id, type, addonBaseUrl ->

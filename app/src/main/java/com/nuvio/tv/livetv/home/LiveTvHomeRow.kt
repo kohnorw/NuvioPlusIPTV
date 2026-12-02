@@ -67,7 +67,9 @@ data class LiveTvHomeActions(
     /** The channel is now playing in Live TV: open it full screen. */
     val openFullscreen: () -> Unit = {},
     /** Open the Live TV guide. */
-    val openGuide: () -> Unit = {}
+    val openGuide: () -> Unit = {},
+    /** Open a game's page in Sports (Back comes back to Home). */
+    val openGame: (String) -> Unit = {}
 )
 
 val LocalLiveTvHomeActions = compositionLocalOf { LiveTvHomeActions() }
@@ -240,7 +242,7 @@ private fun LiveTvHomeRowContent(
     startPadding: androidx.compose.ui.unit.Dp,
     titleStyle: androidx.compose.ui.text.TextStyle?,
     hideUnlessFocused: Boolean,
-    viewModel: LiveTvViewModel = hiltViewModel()
+    viewModel: LiveTvHomeRowViewModel = hiltViewModel()
 ) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -339,6 +341,7 @@ private fun LiveTvHomeRowContent(
                     LiveText(title, size = 16.sp, weight = FontWeight.SemiBold)
                 }
             }
+            HomeRowScroll(startPadding) {
             LazyRow(
                 state = listState,
                 contentPadding = PaddingValues(start = startPadding, end = maxOf(startPadding, 24.dp)),
@@ -381,6 +384,7 @@ private fun LiveTvHomeRowContent(
                         }
                     )
                 }
+            }
             }
         }
     }
@@ -426,7 +430,7 @@ private fun HomeCard(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(modifier = Modifier.width(if (compact) 40.dp else 48.dp), contentAlignment = Alignment.Center) {
-            ChannelLogo(entry.channel.logo, if (compact) 34.dp else 42.dp)
+            ChannelLogo(entry.channel.logo, backup = entry.channel.logoBackup, size = if (compact) 34.dp else 42.dp)
         }
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {

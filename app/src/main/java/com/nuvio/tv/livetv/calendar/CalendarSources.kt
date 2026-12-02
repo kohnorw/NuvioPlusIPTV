@@ -16,20 +16,20 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
-import okhttp3.OkHttpClient
+import com.nuvio.tv.livetv.data.ForkHttp
 
 /**
- * Where the Calendar's dates come from (from homelessbrian's Nuvio + IPTV):
+ * Where the Calendar's dates come from:
  *  - TVmaze (free, no key) for TV episodes: each episode's exact air time, so the day is right
  *    in your own time zone (anime that airs late at night in Japan lands on the right day here),
- *    plus the network.
+ *    plus the network and Airing Today.
  *  - TMDB (the key the app already has) for movie release dates, and for shows TVmaze can only
  *    find through TMDB's ids.
  * Everything is kept on the TV, so a show is only looked up again when it's due.
  */
 internal class CalendarSources(context: Context) {
     private val dir = File(context.filesDir, "calendar").apply { mkdirs() }
-    private val http = OkHttpClient.Builder()
+    private val http = ForkHttp.builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -95,7 +95,7 @@ internal class CalendarSources(context: Context) {
         null
     }
 
-    private val noRedirects = OkHttpClient.Builder()
+    private val noRedirects = ForkHttp.builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .followRedirects(false)
@@ -211,6 +211,43 @@ internal class CalendarSources(context: Context) {
         val data = ShowData(show, episodes, System.currentTimeMillis())
         runCatching { showFile(id).writeText(showDataJson(data).toString()) }
         return data
+    }
+
+    /** Airing Today: every show with a new episode on [date] (TV in [country], and streaming). */
+    suspend fun airingOn(date: LocalDate, country: String): List<Pair<Show, Episode>> {
+        val f = File(dir, "airing_${country}_$date.json")
+        val cached = runCatching { JSONObject(f.readText()) }.getOrNull()
+        val raws: List<String> = if (cached != null && System.currentTimeMillis() - cached.optLong("at") < 2 * HOUR) {
+            listOf(cached.optString("tv"), cached.optString("web"))
+        } else {
+            val tv = tvm("/schedule?country=$country&date=$date") ?: "[]"
+            val web = tvm("/schedule/web?date=$date") ?: "[]"
+            runCatching { f.writeText(JSONObject().put("at", System.currentTimeMillis()).put("tv", tv).put("web", web).toString()) }
+            // Older days' lists aren't needed.
+            dir.listFiles()?.filter { it.name.startsWith("airing_") && it.name != f.name && System.currentTimeMillis() - it.lastModified() > 3 * DAY }
+                ?.forEach { it.delete() }
+            listOf(tv, web)
+        }
+        val out = ArrayList<Pair<Show, Episode>>()
+        raws.forEachIndexed { which, raw ->
+            runCatching {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val showJson = o.optJSONObject("show") ?: o.optJSONObject("_embedded")?.optJSONObject("show") ?: continue
+                    if (which == 1) {
+                        // Streaming: services in this country, or everywhere.
+                        val c = showJson.optJSONObject("webChannel")?.optJSONObject("country")?.optString("code")
+                        if (!c.isNullOrBlank() && !c.equals(country, ignoreCase = true)) continue
+                    }
+                    if (o.isNull("number")) continue
+                    val show = parseShow(showJson) ?: continue
+                    val ep = parseEpisode(o, null) ?: continue
+                    out += show to ep
+                }
+            }
+        }
+        return out
     }
 
     private fun parseShow(o: JSONObject): Show? {
@@ -355,6 +392,50 @@ internal class CalendarSources(context: Context) {
         if (id == null || id <= 0) return null
         return tmdb("/tv/$id/external_ids")?.optInt("tvdb_id", 0)?.takeIf { it > 0 }
     }
+
+    /** A show or movie found by its name (for the bell in Live TV). */
+    data class TitleHit(val kind: String, val tmdbId: Int, val imdb: String?, val name: String, val poster: String?)
+
+    /**
+     * The TV show or movie named exactly [query] on TMDB. [hint] ("series" / "movie") is tried
+     * first, or only when [strong]; otherwise the best known of the two. A movie must be within a
+     * year of [year] when the guide gives one.
+     */
+    suspend fun findTitle(query: String, hint: String?, strong: Boolean, year: Int?): TitleHit? {
+        val wanted = normName(query)
+        if (wanted.length < 2) return null
+        data class Found(val kind: String, val id: Int, val name: String, val poster: String?, val votes: Int)
+        val found = ArrayList<Found>()
+        val kinds = when {
+            strong && hint == "movie" -> listOf("movie")
+            strong && hint == "series" -> listOf("series")
+            else -> listOf("series", "movie")
+        }
+        for (kind in kinds) {
+            val path = if (kind == "series") "tv" else "movie"
+            val nameKey = if (kind == "series") "name" else "title"
+            val dateKey = if (kind == "series") "first_air_date" else "release_date"
+            val results = tmdb("/search/$path?query=" + java.net.URLEncoder.encode(query, "UTF-8"))?.optJSONArray("results") ?: continue
+            for (i in 0 until results.length()) {
+                val r = results.optJSONObject(i) ?: continue
+                val name = r.optString(nameKey)
+                if (normName(name) != wanted && normName(r.optString(if (kind == "series") "original_name" else "original_title")) != wanted) continue
+                if (kind == "movie" && year != null) {
+                    val y = r.optString(dateKey).take(4).toIntOrNull()
+                    if (y != null && kotlin.math.abs(y - year) > 1) continue
+                }
+                found += Found(kind, r.optInt("id"), name, r.optString("poster_path").takeIf { it.startsWith("/") }?.let { "https://image.tmdb.org/t/p/w342$it" },
+                    r.optInt("vote_count", 0))
+            }
+        }
+        if (found.isEmpty()) return null
+        val best = found.maxBy { f -> f.votes + (if (f.kind == hint) 200 else 0) }
+        val imdb = tmdb("/${if (best.kind == "series") "tv" else "movie"}/${best.id}/external_ids")
+            ?.optString("imdb_id")?.takeIf { it.startsWith("tt") }
+        return TitleHit(best.kind, best.id, imdb, best.name, best.poster)
+    }
+
+    private fun normName(s: String) = s.lowercase().replace("&", "and").filter { it.isLetterOrDigit() }
 
     /** A movie's release dates in [country]: theatrical, digital (at home) and disc. */
     data class MovieDates(

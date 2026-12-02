@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -22,6 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
@@ -31,6 +35,9 @@ import com.nuvio.tv.livetv.ondemand.OnDemandRepository
 import com.nuvio.tv.ui.navigation.Screen
 import com.nuvio.tv.ui.theme.NuvioTheme
 import dagger.hilt.EntryPoint
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
@@ -41,6 +48,7 @@ interface LoadingEntryPoint {
     fun liveTvRepository(): LiveTvRepository
     fun onDemandRepository(): OnDemandRepository
     fun liveTvPlayback(): com.nuvio.tv.livetv.player.LiveTvPlaybackController
+    fun liveTvPreferences(): com.nuvio.tv.livetv.data.LiveTvPreferences
 }
 
 /**
@@ -56,28 +64,80 @@ fun LiveTvLoadingHost(navController: NavController) {
     } ?: return
     // Live TV fork: stop Live TV's sound whenever the app leaves the front, from any screen.
     PauseLiveTvInBackground(entry.liveTvPlayback())
+    val convertingRecording by com.nuvio.tv.livetv.data.BackgroundWork.recordingConversionActive.collectAsState()
+    if (convertingRecording) {
+        // A separate view contributes its own keep-awake request without clearing the player's flags.
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { android.view.View(it).apply { keepScreenOn = true; importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO } },
+            modifier = Modifier.size(0.dp),
+        )
+    }
     val live by entry.liveTvRepository().status.collectAsState()
     val vod by entry.onDemandRepository().status.collectAsState()
+    // Wait for the saved preference before showing progress, so an opted-out TV never flashes it.
+    val showImportProgress by remember(entry) {
+        entry.liveTvPreferences().settings.map { it.showImportProgress }.distinctUntilChanged()
+    }.collectAsState(false)
     val route = navController.currentBackStackEntryAsState().value?.destination?.route.orEmpty()
     val liveFullscreen by LiveTvFullscreen.active.collectAsState()
-    val playing = route == Screen.LiveTvPlayer.route || route.startsWith("player/") || liveFullscreen
+    val multiview = route == Screen.LiveTvMultiview.route || route == Screen.SportsMultiview.route
+    val playing = route == Screen.LiveTvPlayer.route || route.startsWith("player/") || liveFullscreen || multiview
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, route) {
+        fun updateWorkHold() {
+            com.nuvio.tv.livetv.data.BackgroundWork.appResumed.value = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            // Multiview releases its streams on pause, so automatic imports may proceed then.
+            val activeMultiview = multiview && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            com.nuvio.tv.livetv.data.BackgroundWork.updatePlaybackRoute(route, activeMultiview)
+            com.nuvio.tv.core.image.PlaybackImageCache.setOnDemandPlaying(route.startsWith("player/"))
+        }
+        val observer = LifecycleEventObserver { _, _ -> updateWorkHold() }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        updateWorkHold()
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            com.nuvio.tv.livetv.data.BackgroundWork.appResumed.value = false
+            com.nuvio.tv.livetv.data.BackgroundWork.updatePlaybackRoute("")
+            com.nuvio.tv.core.image.PlaybackImageCache.setOnDemandPlaying(false)
+        }
+    }
     // Nuvio's own player is opening (a movie, an episode, Watch On Demand): make sure the
     // Live TV player has let go of the audio first, so the two never hold it at once.
     androidx.compose.runtime.LaunchedEffect(route) {
         // Also when the stream list opens: the provider gets a few seconds to close the Live TV
         // connection before the movie asks for one (accounts with one connection otherwise
         // refuse the movie with "too many requests" / HTTP 429).
-        if (route.startsWith("player/") || route.startsWith("stream/")) entry.liveTvPlayback().releaseNow()
-        // Heavy Live TV / On Demand background work waits while Nuvio's player is open.
-        com.nuvio.tv.livetv.data.BackgroundWork.nuvioPlaying.value = route.startsWith("player/")
+        if (route.startsWith("player/") || route.startsWith("stream/") || multiview) entry.liveTvPlayback().releaseNow()
+    }
+    // "Start in Full Screen" on: keep the automatic background work away while the last channel
+    // starts and plays full screen (otherwise the video stutters on slower boxes).
+    val autoPlayStart by remember(entry) {
+        entry.liveTvPreferences().settings.map { it.autoPlayLastChannel }.distinctUntilChanged()
+    }.collectAsState(false)
+    androidx.compose.runtime.LaunchedEffect(autoPlayStart) {
+        val hold = com.nuvio.tv.livetv.data.BackgroundWork.liveHold
+        if (!autoPlayStart) {
+            hold.value = false
+            return@LaunchedEffect
+        }
+        if (!com.nuvio.tv.livetv.data.BackgroundWork.launchHoldDone) {
+            com.nuvio.tv.livetv.data.BackgroundWork.launchHoldDone = true
+            hold.value = true
+            kotlinx.coroutines.withTimeoutOrNull(20_000L) { LiveTvFullscreen.active.first { it } }
+        }
+        LiveTvFullscreen.active.collect { hold.value = it }
     }
     val message = when {
-        live.loading && !live.quiet -> live.message ?: "Updating Live TV…"
-        vod.loading -> vod.message ?: "Importing movies and series…"
+        live.loading && !live.quiet && !live.silent -> live.message ?: "Updating Live TV…"
+        vod.loading && !vod.silent -> vod.message ?: "Importing movies and series…"
         else -> null
     }
     // How long it's been working, so a long first load reads as busy rather than stuck.
-    val busy = message != null
+    val busy = showImportProgress && message != null
     val startedAt = androidx.compose.runtime.remember(busy) { System.currentTimeMillis() }
     val elapsedSec by androidx.compose.runtime.produceState(0L, busy) {
         value = 0L
@@ -112,7 +172,7 @@ fun LiveTvLoadingHost(navController: NavController) {
                 maxLines = 3
             )
         }
-        AnimatedVisibility(visible = message != null && !playing, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible = busy && !playing, enter = fadeIn(), exit = fadeOut()) {
             Row(
                 modifier = Modifier
                     .padding(end = 28.dp, bottom = 22.dp)
