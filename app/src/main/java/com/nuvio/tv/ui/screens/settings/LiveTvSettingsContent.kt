@@ -117,6 +117,8 @@ internal enum class LiveTvPage(
 }
 
 private val LIVE_TABS = listOf(LiveTvPage.MAIN, LiveTvPage.GUIDE, LiveTvPage.PLAYBACK, LiveTvPage.RECORDINGS, LiveTvPage.INTEGRATION)
+    // Recordings are switched off in this fork.
+    .filter { it != LiveTvPage.RECORDINGS || com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED }
 
 /** The row of tabs across the top of Live TV settings; moving onto one shows it. */
 @Composable
@@ -1819,7 +1821,7 @@ internal fun LiveTvSettingsContent(
             }
 
             // ------------------------------------------------------------ Recordings
-            if (show(LiveTvPage.RECORDINGS)) item(key = "recordings") {
+            if (show(LiveTvPage.RECORDINGS) && com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) item(key = "recordings") {
                 val recContext = androidx.compose.ui.platform.LocalContext.current
                 // Drives come and go: read again whenever the section is opened (or the network folder changes).
                 var networkVersion by remember { mutableStateOf(0) }

@@ -72,6 +72,7 @@ fun SideMenuSettingsContent(initialFocusRequester: FocusRequester? = null) {
     var dialog by remember { mutableStateOf<String?>(null) }
 
     val order = SideMenuPages.order(s.sideMenuOrder)
+        .filter { it != SideMenuPages.RECORDINGS || com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED }
     val hidden = SideMenuPages.hidden(s.sideMenuHidden)
     val startRoute = com.nuvio.tv.livetv.startup.StartPage.routeFor(s, sportsSettings.showInSidebar)
     fun move(id: String, by: Int) {

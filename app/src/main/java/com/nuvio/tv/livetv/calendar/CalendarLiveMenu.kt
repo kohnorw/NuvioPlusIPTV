@@ -79,7 +79,7 @@ internal fun liveActions(
     use24h: Boolean,
     canWait: Boolean,
     h: LiveMenuHandlers
-): List<MenuAction> = buildList {
+): List<MenuAction> = buildList<MenuAction> {
     val onNow = channels.firstOrNull { it == best && now in it.startMs until it.stopMs } ?: channels.firstOrNull { now in it.startMs until it.stopMs }
     val replay = channels.firstOrNull { it.catchup && it.startMs <= now }
     // Already aired: nothing about this airing can be recorded or picked any more; only the
@@ -138,6 +138,10 @@ internal fun liveActions(
             else MenuAction("Remind me when it's in my guide", null, h.waitRemind)
         )
     }
+}.filter { action ->
+    // Recordings are switched off in this fork: no Record, Record every new episode, record-when-
+    // it's-in-my-guide or Play the recording.
+    com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED || action.onClick !in listOfNotNull(h.record, h.series, h.waitRecord, h.playRecording)
 }
 
 /** "Tonight 10:00 PM", "Tomorrow 9:00 PM", "Fri 8:00 PM", "Now". */
@@ -268,7 +272,7 @@ internal fun ChannelPicker(
                 LiveFocusRow(
                     modifier = Modifier.fillMaxWidth().then(if (!savedRow && i == 0) Modifier.focusRequester(first) else Modifier),
                     onClick = { onPick(h, always, false) },
-                    onLongClick = { onPick(h, always, true) }
+                    onLongClick = if (com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) ({ onPick(h, always, true) }) else null
                 ) { focused ->
                     Box(Modifier.size(width = 52.dp, height = 32.dp), contentAlignment = Alignment.Center) {
                         com.nuvio.tv.livetv.ui.ChannelLogo(h.channelLogo, 28.dp)
@@ -319,7 +323,8 @@ internal fun ChannelPicker(
             }
             if (options.isNotEmpty()) item {
                 LiveText(
-                    if (record) "OK records it on that channel"
+                    if (!com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) "OK watches it on that channel"
+                    else if (record) "OK records it on that channel"
                     else "OK watches it (or records it, if it hasn't started there) · Hold OK to record",
                     size = 12.sp, color = NuvioTheme.colors.TextSecondary, maxLines = 2,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -528,7 +533,9 @@ internal fun LiveMenuHost(state: LiveMenuState, kicker: String) {
                     if (always && had != hit.channelKey) repo.setAlways(e, hit)
                     else if (!always && had != null) repo.setAlways(e, null)
                 }
-                if (holdRecord || record || System.currentTimeMillis() !in hit.startMs until hit.stopMs) LiveTvNotice.show(repo.record(e, hit))
+                val notOnYet = System.currentTimeMillis() !in hit.startMs until hit.stopMs
+                if (!com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED && notOnYet) LiveTvNotice.show("It isn't on ${hit.channelName} yet")
+                else if (com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED && (holdRecord || record || notOnYet)) LiveTvNotice.show(repo.record(e, hit))
                 else repo.channelOf(hit)?.let { entryPoint.liveTvPlayback().play(it); CalendarNav.openLiveTv() }
             },
             label = { repo.channelLabel(it) },

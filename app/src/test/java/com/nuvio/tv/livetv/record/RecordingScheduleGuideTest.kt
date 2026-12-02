@@ -21,6 +21,11 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class RecordingScheduleGuideTest {
+    init {
+        // Recordings are off in this fork's app; these tests exercise them.
+        com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED = true
+    }
+
     @get:Rule val files = TemporaryFolder()
     private val prefs = mockk<LiveTvPreferences>()
     private val repository = mockk<LiveTvRepository>()

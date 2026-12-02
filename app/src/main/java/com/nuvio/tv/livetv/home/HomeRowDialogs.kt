@@ -411,7 +411,7 @@ private fun LazyListScope.mainChoices(
             onClick = { onAdd(HomeLiveRow.downloads()) }
         )
     }
-    item(key = "recordings") {
+    if (com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) item(key = "recordings") {
         Choice(
             icon = Icons.Default.RadioButtonChecked,
             title = stringResource(R.string.home_rows_recordings_title),

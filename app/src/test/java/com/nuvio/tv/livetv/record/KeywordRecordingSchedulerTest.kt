@@ -33,6 +33,11 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class KeywordRecordingSchedulerTest {
+    init {
+        // Recordings are off in this fork's app; these tests exercise them.
+        com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED = true
+    }
+
     @get:Rule val files = TemporaryFolder()
 
     private val channel = LiveChannel(

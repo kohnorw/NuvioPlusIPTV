@@ -1655,6 +1655,7 @@ class LiveTvViewModel @Inject constructor(
 
     /** Record a show from the guide (or cancel it if it's already set). */
     fun toggleScheduled(channel: LiveChannel, program: EpgProgram, onResult: (String) -> Unit = com.nuvio.tv.livetv.record.LiveTvNotice::show) {
+        if (!com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) { onResult(com.nuvio.tv.livetv.record.RecordingsFeature.OFF_MESSAGE); return }
         if (scheduler.isScheduled(channel.key, program)) {
             scheduler.cancel(channel.key, program.startMs)
             onResult("Recording cancelled")
@@ -1673,6 +1674,7 @@ class LiveTvViewModel @Inject constructor(
 
     /** Record every airing of this show on this channel (or stop that). Returns a message. */
     fun toggleSeries(channel: LiveChannel, program: EpgProgram, newOnly: Boolean = false): String {
+        if (!com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) return com.nuvio.tv.livetv.record.RecordingsFeature.OFF_MESSAGE
         scheduler.seriesFor(channel.key, titleMarks(program.title).title)?.let {
             scheduler.removeSeries(it.id)
             return "Stopped recording \"${it.title}\""
@@ -1693,6 +1695,7 @@ class LiveTvViewModel @Inject constructor(
      * to the provider does both. Reports preparation and completion without blocking the UI.
      */
     fun toggleRecording(channel: LiveChannel, onResult: (String) -> Unit = com.nuvio.tv.livetv.record.LiveTvNotice::show) {
+        if (!com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) { onResult(com.nuvio.tv.livetv.record.RecordingsFeature.OFF_MESSAGE); return }
         recorder.activeFor(channel.key)?.let { running ->
             recorder.stop(running.id)
             onResult("Recording stopped. It's in Recordings.")
@@ -1722,6 +1725,7 @@ class LiveTvViewModel @Inject constructor(
     }
 
     private fun startRecording(channel: LiveChannel, stopAtMs: Long?, show: EpgProgram?, onResult: (String) -> Unit) {
+        if (!com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) { onResult(com.nuvio.tv.livetv.record.RecordingsFeature.OFF_MESSAGE); return }
         recorder.activeFor(channel.key)?.let { onResult("This channel is already recording"); return }
         if (!startingRecordings.add(channel.key)) { onResult("This recording is starting"); return }
         val now = System.currentTimeMillis()

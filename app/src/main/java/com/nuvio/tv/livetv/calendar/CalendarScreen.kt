@@ -364,7 +364,7 @@ fun CalendarScreen(
             record = { close(); act(e, record = true) },
             series = { close(); viewModel.toggleSeries(e) },
             remind = { close(); viewModel.repo.bestHit(e)?.let { viewModel.toggleReminder(e, it) } },
-            choose = { close(); act(e, record = channels(e).none { now in it.startMs until it.stopMs }, forceList = true) },
+            choose = { close(); act(e, record = com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED && channels(e).none { now in it.startMs until it.stopMs }, forceList = true) },
             waitRecord = { close(); viewModel.toggleWait(e, CalendarPlan.RECORD) },
             waitRemind = { close(); viewModel.toggleWait(e, CalendarPlan.REMIND) },
             playRecording = st.recordedId?.let { id -> { close(); playRecording(e, id) } },
@@ -729,8 +729,11 @@ fun CalendarScreen(
                     val had = viewModel.repo.savedKey(e)
                     if (always && had != hit.channelKey) viewModel.setAlways(e, hit)
                     else if (!always && had != null) viewModel.setAlways(e, null)
-                    // OK on a channel that isn't showing it yet records it there.
-                    if (holdRecord || record || now !in hit.startMs until hit.stopMs) viewModel.record(e, hit)
+                    // OK on a channel that isn't showing it yet records it there (Recordings on).
+                    if (!com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) {
+                        if (now !in hit.startMs until hit.stopMs) LiveTvNotice.show("It isn't on ${hit.channelName} yet")
+                        else if (viewModel.watchLive(hit)) onOpenLive()
+                    } else if (holdRecord || record || now !in hit.startMs until hit.stopMs) viewModel.record(e, hit)
                     else if (viewModel.watchLive(hit)) onOpenLive()
                 }
             )

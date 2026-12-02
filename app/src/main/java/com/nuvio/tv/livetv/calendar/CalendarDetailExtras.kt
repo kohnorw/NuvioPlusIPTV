@@ -198,6 +198,7 @@ fun CalendarNextLine(meta: Meta, onFocused: () -> Unit = {}) {
         if (e != null && hasLiveTv && series) {
             GuideChip(
                 text = when {
+                    !com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED -> "Live TV options"
                     st.recording && g != null -> "Recording on ${repo.channelLabel(g)}"
                     st.series -> "Recording new episodes"
                     g != null && g.stopMs > now -> "Record on ${repo.channelLabel(g)}"
@@ -206,7 +207,7 @@ fun CalendarNextLine(meta: Meta, onFocused: () -> Unit = {}) {
                 },
                 onFocused = onFocused,
                 onClick = { live.entry = e; live.menu = true },
-                onLongClick = { liveAct(repo, entryPoint, live, scope, e, record = true, forceList = true) }
+                onLongClick = { liveAct(repo, entryPoint, live, scope, e, record = com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED, forceList = true) }
             )
             Spacer(Modifier.width(10.dp))
         } else Spacer(Modifier.width(6.dp))
@@ -251,13 +252,13 @@ fun rememberEpisodeLiveTv(videoId: String?, season: Int?, episode: Int?): List<P
     if (!relevant) return emptyList()
     val g = repo.bestHit(e)
     return buildList {
-        if (g != null && g.stopMs > now) {
+        if (com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED && g != null && g.stopMs > now) {
             add(
                 (if (st.recording) "Cancel the recording" else "Record on ${repo.channelLabel(g)} · ${whenLabel(g.startMs, now, false)}") to
                     { liveAct(repo, entryPoint, live, scope, e, record = true) }
             )
         }
-        add("Live TV options (record, remind, channel…)" to { live.entry = e; live.menu = true })
+        add((if (com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) "Live TV options (record, remind, channel…)" else "Live TV options (remind, channel…)") to { live.entry = e; live.menu = true })
     }
 }
 

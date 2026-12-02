@@ -348,6 +348,7 @@ private fun OverlayModeContent(
     }
     /** The show the record menu is for: the highlighted show, or what's on now on the highlighted channel. */
     fun openRecordMenu() {
+        if (!com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) return
         val target: Pair<LiveChannel, EpgProgram> = when (level) {
             OverlayLevel.SCHEDULE -> scheduleChannel?.let { c -> focusedShow?.program?.let { c to it } }
             OverlayLevel.CHANNELS -> focusedChannel?.let { c ->
@@ -361,6 +362,8 @@ private fun OverlayModeContent(
     fun armOk() {
         okPending = true
         okHoldJob?.cancel()
+        // Recordings off: no hold-for-Record, so OK is just OK.
+        if (!com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) return
         okHoldJob = okScope.launch {
             delay(LONG_PRESS_MS)
             if (okPending) { okPending = false; openRecordMenu() }

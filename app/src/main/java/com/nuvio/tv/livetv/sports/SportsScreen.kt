@@ -2221,7 +2221,7 @@ private fun GamePage(
                 }
             }
             // Record: pick the channel and how long.
-            if (ev.hasTime && (ev.state == GameState.PRE || ev.state == GameState.LIVE) && ownChannels.isNotEmpty()) {
+            if (com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED && ev.hasTime && (ev.state == GameState.PRE || ev.state == GameState.LIVE) && ownChannels.isNotEmpty()) {
                 val m = f()
                 item {
                     val rec = isRecording(ev)

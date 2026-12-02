@@ -85,6 +85,7 @@ internal object LiveRowsWebPage {
             put("downloadsHint", s(R.string.home_rows_pick_downloads_hint))
             put("recordingsTitle", s(R.string.home_rows_recordings_title))
             put("recordingsHint", s(R.string.home_rows_pick_recordings_hint))
+            put("recordingsOn", com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED)
             put("favorites", s(R.string.home_rows_pick_favorites))
             put("favoritesHint", s(R.string.home_rows_pick_favorites_hint))
             put("recent", s(R.string.home_rows_pick_recent))
@@ -318,7 +319,7 @@ function openAddRow() {
     liveChoiceHtml('&#9654;', liveI18n.vodContinue, liveI18n.vodContinueHint, '', false, "addLiveRow('ondemand','continue')") +
     liveHeading(liveI18n.sectionSaved) +
     liveChoiceHtml('&#11015;', liveI18n.downloadsTitle, liveI18n.downloadsHint, '', false, "addLiveRow('downloads','')") +
-    liveChoiceHtml('&#9673;', liveI18n.recordingsTitle, liveI18n.recordingsHint, '', false, "addLiveRow('recordings','')");
+    (liveI18n.recordingsOn ? liveChoiceHtml('&#9673;', liveI18n.recordingsTitle, liveI18n.recordingsHint, '', false, "addLiveRow('recordings','')") : '');
   openLiveSheet(liveI18n.addTitle, liveI18n.addSubtitle, h, false, liveI18n.cancel);
 }
 

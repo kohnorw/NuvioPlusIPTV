@@ -31,6 +31,11 @@ import org.junit.rules.TemporaryFolder
 /** Real recorder transactions; only startup services, SMB and host atomic commits are substituted. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecordingRenameConcurrencyTest {
+    init {
+        // Recordings are off in this fork's app; these tests exercise them.
+        com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED = true
+    }
+
     @get:Rule val temp = TemporaryFolder()
     private lateinit var context: Context
     private lateinit var rec: LiveTvRecording

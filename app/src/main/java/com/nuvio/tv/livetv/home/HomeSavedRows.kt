@@ -161,7 +161,7 @@ internal fun rememberSavedHomeRows(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val downloadRows = remember(rows) { rows.filter { it.kind == HomeLiveRow.KIND_DOWNLOADS } }
-    val recordingRows = remember(rows) { rows.filter { it.kind == HomeLiveRow.KIND_RECORDINGS } }
+    val recordingRows = remember(rows) { if (!com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) emptyList() else rows.filter { it.kind == HomeLiveRow.KIND_RECORDINGS } }
 
     val profile = if (downloadRows.isNotEmpty()) activeDownloadProfile() else null
     val dlCards = if (profile != null) downloadCards(profile) else emptyList()

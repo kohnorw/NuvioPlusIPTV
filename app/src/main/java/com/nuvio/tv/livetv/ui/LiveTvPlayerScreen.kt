@@ -1866,7 +1866,7 @@ fun LiveTvPlayerScreen(
                     }
                 },
                 onReset = { viewModel.updateSettings { it.copy(barHidden = "") } },
-                onRecord = if (archive) null else {
+                onRecord = if (archive || !com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) null else {
                     {
                         viewModel.toggleRecording(ch) { toast = it }
                     }

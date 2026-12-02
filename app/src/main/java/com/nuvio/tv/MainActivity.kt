@@ -1255,7 +1255,7 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
                     // the screen under the menu rebuild (Settings lost its place) when one changed.
                     val hasSchedules = liveTvRecordingScheduler.schedules.collectAsState().value.isNotEmpty()
                     val hasSeries = liveTvRecordingScheduler.series.collectAsState().value.isNotEmpty()
-                    val recordingsInSidebar = liveTvSettingsNow.recordingsInSidebar && liveTvInSidebar &&
+                    val recordingsInSidebar = com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED && liveTvSettingsNow.recordingsInSidebar && liveTvInSidebar &&
                         (allRecordings.isNotEmpty() || hasSchedules || hasSeries)
                     // Live TV fork: Downloads, in the menu once this profile has anything downloaded
                     // (or downloading), unless taken off it in Settings → Menu & Features.

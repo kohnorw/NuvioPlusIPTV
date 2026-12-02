@@ -130,34 +130,38 @@ internal fun BackupChannelMenu(
                         item { MenuHeader("This show") }
                         item { MenuItem(bell.label, onClick = { bell.toggle(); onDismiss() }) }
                     }
-                    item { MenuHeader("Record", first = playing && !canRestart) }
-                    item {
-                        MenuItem(recordLabel, if (playing && !canRestart) Modifier.focusRequester(first) else Modifier) {
-                            when {
-                                recordingNow -> viewModel.toggleRecording(channel)
-                                program != null -> viewModel.toggleScheduled(channel, program)
-                                // No listings: record from now (an hour, as the play bar's Record does).
-                                else -> viewModel.toggleRecording(channel)
+                    if (com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) {
+                        item { MenuHeader("Record", first = playing && !canRestart) }
+                        item {
+                            MenuItem(recordLabel, if (playing && !canRestart) Modifier.focusRequester(first) else Modifier) {
+                                when {
+                                    recordingNow -> viewModel.toggleRecording(channel)
+                                    program != null -> viewModel.toggleScheduled(channel, program)
+                                    // No listings: record from now (an hour, as the play bar's Record does).
+                                    else -> viewModel.toggleRecording(channel)
+                                }
+                                onDismiss()
                             }
-                            onDismiss()
                         }
-                    }
-                    if (program != null && seriesLabel != null) item {
-                        MenuItem(seriesLabel) {
-                            LiveTvNotice.show(viewModel.toggleSeries(channel, program))
-                            onDismiss()
+                        if (program != null && seriesLabel != null) item {
+                            MenuItem(seriesLabel) {
+                                LiveTvNotice.show(viewModel.toggleSeries(channel, program))
+                                onDismiss()
+                            }
                         }
-                    }
-                    if (program != null && seriesLabel == "Record series") item {
-                        MenuItem("Record new episodes only") {
-                            LiveTvNotice.show(viewModel.toggleSeries(channel, program, newOnly = true))
-                            onDismiss()
+                        if (program != null && seriesLabel == "Record series") item {
+                            MenuItem("Record new episodes only") {
+                                LiveTvNotice.show(viewModel.toggleSeries(channel, program, newOnly = true))
+                                onDismiss()
+                            }
                         }
+                        item { MenuItem("Schedule a recording…", onClick = { step = "manual" }) }
                     }
-                    item { MenuItem("Schedule a recording…", onClick = { step = "manual" }) }
-                    item { MenuHeader("Favorites & groups") }
+                    // With Record hidden, the first item here takes the focus Record would have had.
+                    val favoritesFirst = !com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED && playing && !canRestart
+                    item { MenuHeader("Favorites & groups", first = favoritesFirst) }
                     item {
-                        MenuItem(if (isFavorite) "Remove from favorites" else "Add to favorites") {
+                        MenuItem(if (isFavorite) "Remove from favorites" else "Add to favorites", if (favoritesFirst) Modifier.focusRequester(first) else Modifier) {
                             viewModel.toggleFavorite(channel)
                             onDismiss()
                         }

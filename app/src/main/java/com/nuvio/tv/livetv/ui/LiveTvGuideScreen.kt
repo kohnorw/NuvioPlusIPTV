@@ -305,6 +305,7 @@ private fun LiveTvGuideScreenBody(
 
     /** The Record item for a show, or null when it can't be recorded (already over, no catch-up). */
     fun recordLabel(ch: LiveChannel, p: EpgProgram?): String? {
+        if (!com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) return null
         p ?: return null
         if (p.channelNameSchedule != null) return null
         val nowMs = System.currentTimeMillis()
@@ -317,6 +318,7 @@ private fun LiveTvGuideScreenBody(
         }
     }
     fun seriesLabel(ch: LiveChannel, p: EpgProgram?): String? {
+        if (!com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) return null
         p ?: return null
         if (p.channelNameSchedule != null) return null
         if (p.stopMs <= System.currentTimeMillis()) return null
@@ -2813,8 +2815,10 @@ private fun GuideHeader(
             Spacer(Modifier.width(16.dp))
             GuideMultiviewButton(onOpen = onMultiview, onDown = onGearDown)
             Spacer(Modifier.width(6.dp))
-            GuideRecordingsButton(onOpen = onRecordings, onDown = onGearDown)
-            Spacer(Modifier.width(6.dp))
+            if (com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) {
+                GuideRecordingsButton(onOpen = onRecordings, onDown = onGearDown)
+                Spacer(Modifier.width(6.dp))
+            }
             GuideGearButton(Modifier.focusRequester(gearFocus), onOpen = onGear, onDown = onGearDown)
             Spacer(Modifier.width(10.dp))
             Row(
@@ -2971,8 +2975,10 @@ private fun GuideHeader(
         Row {
             GuideMultiviewButton(onOpen = onMultiview, onDown = onGearDown)
             Spacer(Modifier.width(6.dp))
-            GuideRecordingsButton(onOpen = onRecordings, onDown = onGearDown)
-            Spacer(Modifier.width(6.dp))
+            if (com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) {
+                GuideRecordingsButton(onOpen = onRecordings, onDown = onGearDown)
+                Spacer(Modifier.width(6.dp))
+            }
             GuideGearButton(Modifier.focusRequester(gearFocus), onOpen = onGear, onDown = onGearDown)
         }
         // Preview only (info panel off): keep it at the right, as usual.
@@ -4069,11 +4075,13 @@ private fun ChannelContextMenu(
                     MenuItem(if (reminderSet) "Cancel reminder" else "Remind me", onClick = { onRemind(program) })
                 }
             }
-            item { MenuHeader("Record") }
-            if (program != null && recordLabel != null) item { MenuItem(recordLabel, onClick = { onRecord(program) }) }
-            if (program != null && seriesLabel != null) item { MenuItem(seriesLabel, onClick = { onSeries(program) }) }
-            if (program != null && seriesLabel == "Record series") item { MenuItem("Record new episodes only", onClick = { onSeriesNew(program) }) }
-            item { MenuItem("Schedule a recording…", onClick = onScheduleRecording) }
+            if (com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED) {
+                item { MenuHeader("Record") }
+                if (program != null && recordLabel != null) item { MenuItem(recordLabel, onClick = { onRecord(program) }) }
+                if (program != null && seriesLabel != null) item { MenuItem(seriesLabel, onClick = { onSeries(program) }) }
+                if (program != null && seriesLabel == "Record series") item { MenuItem("Record new episodes only", onClick = { onSeriesNew(program) }) }
+                item { MenuItem("Schedule a recording…", onClick = onScheduleRecording) }
+            }
             item { MenuHeader("Favorites & groups") }
             item { MenuItem(if (isFavorite) "Remove from favorites" else "Add to favorites", onClick = onToggleFavorite) }
             if (!inFavoritesGroup) item { MenuItem("Pick favorites in this group…", onClick = onPickFavorites) }

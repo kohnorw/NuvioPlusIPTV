@@ -39,6 +39,11 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecordingStartTest {
+    init {
+        // Recordings are off in this fork's app; these tests exercise them.
+        com.nuvio.tv.livetv.record.RecordingsFeature.ENABLED = true
+    }
+
     @get:Rule val main = MainDispatcherRule()
 
     @Test fun `record now snapshots the matching guide description before playback handover`() = runTest {

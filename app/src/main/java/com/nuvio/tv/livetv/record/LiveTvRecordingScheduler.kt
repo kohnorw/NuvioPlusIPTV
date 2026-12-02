@@ -298,6 +298,7 @@ class LiveTvRecordingScheduler @Inject constructor(
     /** Loads the schedules and sets their alarms (called when the app starts, or by an alarm). */
     @OptIn(FlowPreview::class)
     fun start() {
+        if (!RecordingsFeature.ENABLED) return
         if (started) return
         started = true
         scope.launch {
@@ -344,6 +345,7 @@ class LiveTvRecordingScheduler @Inject constructor(
      * [channel], for channels with no listings. Recorded like a show from the guide.
      */
     fun addManual(channel: LiveChannel, title: String, startMs: Long, stopMs: Long, days: Set<Int> = emptySet()): String {
+        if (!RecordingsFeature.ENABLED) return RecordingsFeature.OFF_MESSAGE
         if (days.isEmpty()) return add(channel, EpgProgram(startMs = startMs, stopMs = stopMs, title = title))
         val cal = java.util.Calendar.getInstance().apply { timeInMillis = startMs }
         val rule = RepeatRule(
@@ -384,6 +386,7 @@ class LiveTvRecordingScheduler @Inject constructor(
      * recording straight away. Returns a message to show.
      */
     fun add(channel: LiveChannel, program: EpgProgram, seriesId: String? = null): String {
+        if (!RecordingsFeature.ENABLED) return RecordingsFeature.OFF_MESSAGE
         val (s, message) = prepare(channel, program, seriesId)
         if (s != null) scope.launch { insert(s) }
         return message
@@ -540,6 +543,7 @@ class LiveTvRecordingScheduler @Inject constructor(
      * counts (it may be on now), so a later repeat of that episode isn't recorded instead.
      */
     fun addSeries(channel: LiveChannel, program: EpgProgram, newOnly: Boolean = false): String {
+        if (!RecordingsFeature.ENABLED) return RecordingsFeature.OFF_MESSAGE
         val title = cleanTitle(program.title)
         seriesFor(channel.key, title)?.let { return "\"$title\" is already set to record" }
         val rule = SeriesRule("r" + System.nanoTime(), ChannelSnapshot.of(channel), title, newOnly = newOnly)
@@ -571,6 +575,7 @@ class LiveTvRecordingScheduler @Inject constructor(
 
     /** Records upcoming guide airings with a title containing [keyword] on this channel. */
     suspend fun addKeyword(channel: LiveChannel, keyword: String): KeywordRecordingResult = withContext(Dispatchers.IO) {
+        if (!RecordingsFeature.ENABLED) return@withContext KeywordRecordingResult.INVALID
         val title = recordingKeywordPhrase(keyword)
         val rule = SeriesRule("r" + System.nanoTime(), ChannelSnapshot.of(channel), title, matchKeyword = true)
         if (rule.keyword.isEmpty()) return@withContext KeywordRecordingResult.INVALID
@@ -824,6 +829,7 @@ class LiveTvRecordingScheduler @Inject constructor(
 
     /** An alarm went off (or a time already passed): start the recording or the download. */
     fun fire(id: String) {
+        if (!RecordingsFeature.ENABLED) return
         scope.launch {
             if (!started) { load() }
             val (pending, matchKeyword) = mutex.withLock {
@@ -1190,6 +1196,7 @@ interface RecordingSchedulerEntryPoint {
 /** Wakes the app for a scheduled recording, and sets the alarms again after the box restarts. */
 class RecordingAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (!RecordingsFeature.ENABLED) return
         val scheduler = runCatching {
             EntryPointAccessors.fromApplication(context.applicationContext, RecordingSchedulerEntryPoint::class.java).scheduler()
         }.getOrNull() ?: return
