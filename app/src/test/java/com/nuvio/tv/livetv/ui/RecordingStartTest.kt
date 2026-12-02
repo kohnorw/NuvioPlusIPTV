@@ -210,7 +210,8 @@ class RecordingStartTest {
                 every { matches } returns MutableStateFlow(emptyMap())
             }
             viewModel = LiveTvViewModel(repository, prefs, playback, LiveTvSession(repository, prefs), channels, mockk(relaxed = true),
-                mockk(relaxed = true), layout, mockk(relaxed = true), recorder, scheduler, mockk(relaxed = true), sports, mockk(relaxed = true))
+                mockk(relaxed = true), layout, mockk(relaxed = true), /* bridgeSync = */ mockk(relaxed = true), recorder, scheduler,
+                mockk(relaxed = true), sports, mockk(relaxed = true))
             store.put("recording", viewModel)
         }
     }
