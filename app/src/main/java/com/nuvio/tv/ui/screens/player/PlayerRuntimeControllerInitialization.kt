@@ -605,6 +605,19 @@ internal fun PlayerRuntimeController.initializePlayer(
                 DefaultLoadControl.Builder()
                     .setBackBuffer(1_500, /* retainBackBufferFromKeyframe = */ true)
                     .apply { stockCapMb?.let { setTargetBufferBytes(it * 1024 * 1024) } }
+                    .apply {
+                        // Fire TV: start with 2.5 s ready and, after a stall, wait for 5 s before
+                        // playing again (stock: 1 s and 2 s), so a weak connection doesn't
+                        // play-stop-play every few seconds.
+                        if (NuvioExoPlayerPerformanceHelper.isFireTv(context)) {
+                            setBufferDurationsMs(
+                                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                                2_500,
+                                5_000
+                            )
+                        }
+                    }
                     .build()
             }
             _loadControl = loadControl

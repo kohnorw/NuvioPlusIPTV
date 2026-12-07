@@ -526,6 +526,14 @@ class LiveTvPlaybackController @Inject constructor(
             if (ch != null && wasPlaying) play(ch, overrideUrl = url.takeIf { it != ch.url }, catchupTitle = title)
         }
 
+    /**
+     * Fire TV: "Normal" uses Large (40 s buffer, 30 s behind live). Sticks are on weaker Wi-Fi
+     * and buffered on Normal; channels take a moment longer to start. "Small" is still Small.
+     */
+    private val effectiveBufferSize: String
+        get() = if (bufferSize == "normal" &&
+            com.nuvio.tv.ui.screens.player.NuvioExoPlayerPerformanceHelper.isFireTv(context)) "large" else bufferSize
+
     var audioPassthrough: Boolean = true
         set(value) {
             if (field == value) return
@@ -1196,7 +1204,7 @@ class LiveTvPlaybackController @Inject constructor(
             .setEnableDecoderFallback(true)
         // Buffer size setting: how much is downloaded ahead. Bigger rides out a shaky connection or
         // a slow provider; smaller starts channels a little faster.
-        val (minMs, maxMs, startMs, rebufferMs) = when (bufferSize) {
+        val (minMs, maxMs, startMs, rebufferMs) = when (effectiveBufferSize) {
             "small" -> listOf(10_000, 30_000, 1_000, 2_000)
             "large" -> listOf(40_000, 90_000, 3_000, 6_000)
             "xlarge" -> listOf(60_000, 150_000, 5_000, 10_000)
@@ -1770,7 +1778,7 @@ class LiveTvPlaybackController @Inject constructor(
             // How far behind "live" to play. Playing very close to live (it was 8 seconds) left
             // almost no room for a slow segment, so some providers kept buffering; now it
             // follows the stream's own recommendation, with more room for bigger buffers.
-            val offset = when (bufferSize) {
+            val offset = when (effectiveBufferSize) {
                 "small" -> 10_000L
                 "large" -> 30_000L
                 "xlarge" -> 45_000L
