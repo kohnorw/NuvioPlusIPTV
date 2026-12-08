@@ -1028,6 +1028,14 @@ class LiveTvPlaybackController @Inject constructor(
             if (ch != null && wasPlaying) play(ch, overrideUrl = url.takeIf { it != ch.url }, catchupTitle = title, stalkerStream = providerRef)
         }
 
+    /**
+     * Fire TV: "Normal" uses Large (40 s buffer, 30 s behind live). Sticks are on weaker Wi-Fi
+     * and buffered on Normal; channels take a moment longer to start. "Small" is still Small.
+     */
+    private val effectiveBufferSize: String
+        get() = if (bufferSize == "normal" &&
+            com.nuvio.tv.ui.screens.player.NuvioExoPlayerPerformanceHelper.isFireTv(context)) "large" else bufferSize
+
     var audioPassthrough: Boolean = true
         set(value) {
             if (field == value) return
@@ -2237,7 +2245,7 @@ class LiveTvPlaybackController @Inject constructor(
             }
         // Buffer size setting: how much is downloaded ahead. Bigger rides out a shaky connection or
         // a slow provider; smaller starts channels a little faster.
-        val (minMs, maxMs, startMs, rebufferMs) = when (bufferSize) {
+        val (minMs, maxMs, startMs, rebufferMs) = when (effectiveBufferSize) {
             // None: as little as the player can play with (a second or two ahead): closest to
             // live and the quickest channel changes, but any hiccup in the stream shows as a pause.
             "none" -> listOf(1_500, 4_000, 250, 500)
@@ -2954,7 +2962,7 @@ class LiveTvPlaybackController @Inject constructor(
                 (directResponse ?: DirectTsHandoff(scope).also { directResponse = it }).wrap(factory)
             } else null,
             forcedMime = forcedMime,
-            bufferSize = bufferSize,
+            bufferSize = effectiveBufferSize,
             stalkerPolicy = stalkerMediaPolicy,
             continuousTs = isLive && !replayLocal && savedRecordingId == null && savedRecordingPlaylist == null &&
                 _recordingPlayback.value == null && _shiftStartedAt.value == null && timeshift.session == null &&

@@ -253,6 +253,9 @@ object NuvioExoPlayerPerformanceHelper {
      * the app reached ~650-700 MB and the lowmemorykiller took it down mid-movie.
      */
     fun lowRamBufferCapMb(context: Context): Int? {
+        // Fire TV: by the app's memory, not the RAM tier (below), which gave every stick 40 or
+        // 64 MB. That's only a few seconds of a high-bitrate stream, so any Wi-Fi dip buffered.
+        if (isFireTv(context)) return fireTvBufferCapMb()
         val totalMem = getDevicePhysicalRamBytes(context)
         val gb = 1024L * 1024L * 1024L
         return when {
@@ -262,6 +265,30 @@ object NuvioExoPlayerPerformanceHelper {
             totalMem < 3.2 * gb -> 120
             else -> null
         }
+    }
+
+    /**
+     * Amazon Fire TV: every Fire TV Stick (Lite, 3rd gen, 4K, 4K Max, older), the Cube and Fire TV
+     * Edition TVs.
+     */
+    fun isFireTv(context: Context): Boolean {
+        cachedIsFireTv?.let { return it }
+        val fireTv = runCatching { context.packageManager.hasSystemFeature("amazon.hardware.fire_tv") }.getOrDefault(false) ||
+            (android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true) &&
+                android.os.Build.MODEL.startsWith("AFT", ignoreCase = true))
+        cachedIsFireTv = fireTv
+        return fireTv
+    }
+
+    @Volatile private var cachedIsFireTv: Boolean? = null
+
+    /**
+     * Fire TV movie buffer: 30% of the memory Fire OS gives the app, 64–160 MB, the same rule
+     * Live TV uses on these sticks. About 90 MB on a 1 GB stick, 150 MB on a 4K Max or Cube.
+     */
+    fun fireTvBufferCapMb(): Int {
+        val appMemory = Runtime.getRuntime().maxMemory().takeIf { it in 1 until Long.MAX_VALUE } ?: (256L shl 20)
+        return (appMemory * 3 / 10 / (1024L * 1024L)).coerceIn(64L, 160L).toInt()
     }
 
     /**

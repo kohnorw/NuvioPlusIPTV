@@ -710,6 +710,11 @@ internal fun PlayerRuntimeController.initializePlayer(
                 // Stock sizes the buffer by track type (~140 MB for video + audio). On a 2 GB box that
                 // next to a 4K decoder is past the lowmemorykiller line, so cap it there.
                 val stockCapMb = NuvioExoPlayerPerformanceHelper.lowRamBufferCapMb(context)
+                // Fire TV: start with 2.5 s ready and, after a stall, wait for 5 s before playing
+                // again (stock: 1 s and 2 s), so a weak connection doesn't play-stop-play.
+                val fireTv = NuvioExoPlayerPerformanceHelper.isFireTv(context)
+                val stockStartMs = if (fireTv) 2_500 else DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS
+                val stockRebufferMs = if (fireTv) 5_000 else DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
                 Log.i(
                     PlayerRuntimeController.TAG,
                     "BUFFER_GATE: engine=exo-stock master=off; DefaultLoadControl " +
@@ -719,8 +724,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                     BitrateAwareLoadControl(
                         minBufferMs = DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
                         maxBufferMs = DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
-                        bufferForPlaybackMs = DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                        bufferForPlaybackAfterRebufferMs = DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                        bufferForPlaybackMs = stockStartMs,
+                        bufferForPlaybackAfterRebufferMs = stockRebufferMs,
                         backBufferDurationMs = effectiveBackBufferDurationMs,
                         retainBackBufferFromKeyframe = true,
                         budgetBytes = stockCapMb?.let { it.toLong() * 1024L * 1024L },
@@ -731,6 +736,14 @@ internal fun PlayerRuntimeController.initializePlayer(
                     DefaultLoadControl.Builder()
                         .setBackBuffer(effectiveBackBufferDurationMs, /* retainBackBufferFromKeyframe = */ true)
                         .apply { stockCapMb?.let { setTargetBufferBytes(it * 1024 * 1024) } }
+                        .apply {
+                            if (fireTv) setBufferDurationsMs(
+                                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                                stockStartMs,
+                                stockRebufferMs
+                            )
+                        }
                         .build()
                 }
             }
