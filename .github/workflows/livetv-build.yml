@@ -169,6 +169,25 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+      # Lite (not a test build): put this APK at the fixed Lite link for its Downloader code:
+      # https://github.com/<you>/<repo>/releases/download/downloader/NuvioPlusIPTV-Lite.apk
+      - name: Update the Lite Downloader link
+        if: ${{ inputs.lite && !inputs.test_build }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls out/*.apk | head -n 1)
+          mkdir -p dl
+          cp "$APK" dl/NuvioPlusIPTV-Lite.apk
+          if ! gh release view downloader -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create downloader -R "$GITHUB_REPOSITORY" \
+              --title "Nuvio + IPTV for Downloader (always the newest version)" \
+              --notes "This file is replaced with the newest version every release, so one link (and one Downloader code) always installs the latest Nuvio + IPTV. Updates after that happen inside the app." \
+              --latest=false --prerelease
+          fi
+          gh release upload downloader dl/NuvioPlusIPTV-Lite.apk -R "$GITHUB_REPOSITORY" --clobber
+          echo "Lite link: https://github.com/$GITHUB_REPOSITORY/releases/download/downloader/NuvioPlusIPTV-Lite.apk"
+
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
