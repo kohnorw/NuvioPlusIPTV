@@ -10,7 +10,7 @@
 [![Based on Nuvio](https://img.shields.io/badge/based%20on-NuvioMedia%2FNuvioTV-8A2BE2?style=for-the-badge)](https://github.com/NuvioMedia/NuvioTV)
 [![Support on Ko-fi](https://img.shields.io/badge/support-Ko--fi-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/homelessbrian)
 
-**Downloader code: 5772128**
+**Downloader code: 5772128** · **Lite** (1–2 GB sticks): **9840543**
 
 [Download](#-installation) · [Features](#-features) · [Setup](#-getting-started) · [Remote controls](CONTROLS.md) · [Report a bug](#-reporting-bugs-and-requesting-features) · [Support](#-support-the-project)
 
@@ -122,11 +122,10 @@ A smaller version for low-powered sticks with **1 GB or 2 GB** of memory: every 
 - **Same app:** it installs over the normal Nuvio + IPTV (and back) and keeps your setup. It shows as
   **Nuvio + IPTV Lite**, and its in-app updates stay Lite.
 
-In **Downloader**, type this address (or its Downloader code, once there is one) and press **Go**:
+**Downloader code: 9840543.** In **Downloader**, type **9840543** and press **Go**. It always installs
+the newest Lite version. Or type the full address:
 
 `https://github.com/kohnorw/NuvioPlusIPTV/releases/download/downloader/NuvioPlusIPTV-Lite.apk`
-
-<!-- Lite Downloader code: register the link above at https://go.aftvnews.com and put the code here. -->
 
 ### Or download the APK yourself
 
