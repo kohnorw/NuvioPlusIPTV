@@ -86,6 +86,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         // Before super.onCreate(): Hilt creates injected services there, and the budget is read once.
         MemoryBudget.init(this)
+        LiteMode.init(this)
         super.onCreate()
         SentryInitializer.start(this, sentrySettingsDataStore)
         PluginRuntimeHooks.onApplicationCreate(this)
@@ -104,8 +105,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             val imageDispatcher = okhttp3.Dispatcher().apply {
                 // Lite: fewer posters in flight at once, so a weak stick's CPU and heap aren't
                 // swamped while a row scrolls.
-                maxRequests = if (LiteMode.enabled) 8 else 32
-                maxRequestsPerHost = if (LiteMode.enabled) 4 else 16
+                maxRequests = when { LiteMode.oneGb -> 6; LiteMode.enabled -> 8; else -> 32 }
+                maxRequestsPerHost = when { LiteMode.oneGb -> 3; LiteMode.enabled -> 4; else -> 16 }
             }
             OkHttpClient.Builder()
                 .dispatcher(imageDispatcher)
@@ -163,6 +164,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                 // - allowHardware(false) keeps bitmaps on heap instead of GPU memory
                 val cachePercent = when {
                     // Lite: a smaller bitmap cache leaves the heap to the player and the guide.
+                    LiteMode.oneGb -> 0.07
                     LiteMode.enabled -> 0.10
                     totalRamMb <= 2048 -> 0.15
                     totalRamMb <= 3072 -> 0.20
@@ -183,7 +185,12 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache").toOkioPath())
-                    .maxSizeBytes(if (LiteMode.enabled) 100L * 1024 * 1024 else 200L * 1024 * 1024)
+                    .maxSizeBytes(when {
+                        // Lite: 1 GB sticks often have 8 GB of storage, nearly full.
+                        LiteMode.oneGb -> 64L * 1024 * 1024
+                        LiteMode.enabled -> 100L * 1024 * 1024
+                        else -> 200L * 1024 * 1024
+                    })
                     .build()
             }
             .crossfade(false)

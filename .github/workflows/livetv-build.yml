@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       lite:
-        description: "Lite build: one small 32-bit APK for 1-2 GB Fire TV / Amlogic / onn sticks"
+        description: "Lite build: one small 32-bit APK for 1 GB and 2 GB Fire TV / Amlogic / onn sticks"
         required: false
         type: boolean
         default: false

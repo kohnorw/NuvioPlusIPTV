@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.data
 
+import com.nuvio.tv.core.build.LiteMode
 import android.content.Context
 import android.util.Log
 import com.nuvio.tv.livetv.model.EpgAssignment
@@ -2575,9 +2576,11 @@ class LiveTvRepository @Inject constructor(
         private const val STALE_CHECK_MS = 30L * 60L * 1000L
         /** Extra guide hours read ahead, so the window moves along a few times a day, not constantly. */
         /** The most channels of one group whose listings are loaded for every day ahead. */
-        private const val MAX_FULL_RANGE_CHANNELS = 400
+        // Lite on a 1 GB stick: fewer channels with every day loaded (the rest load as you scroll).
+        private val MAX_FULL_RANGE_CHANNELS = if (LiteMode.oneGb) 150 else 400
         // Hours read ahead of what's asked for (each read only adds the hours not loaded yet).
-        private const val RANGE_SLACK_MS = 6 * HOUR
+        // Lite on a 1 GB stick: 3 hours, so fewer listings sit in memory at once.
+        private val RANGE_SLACK_MS = (if (LiteMode.oneGb) 3 else 6) * HOUR
         private const val LOW_MEMORY_BYTES = 2_300L * 1024L * 1024L
         private const val GUIDE_RETURN_DELAY_MS = 20_000L
         // 2: guides compared by how far ahead they go (matched again once after updating).
