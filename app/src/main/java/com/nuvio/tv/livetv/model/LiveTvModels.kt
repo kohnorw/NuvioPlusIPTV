@@ -1,5 +1,7 @@
 package com.nuvio.tv.livetv.model
 
+import com.nuvio.tv.core.build.LiteMode
+
 /**
  * A user-added M3U playlist. Xtream Codes logins are stored as a playlist too; the
  * URL is built from the server, username and password when the source is refreshed.
@@ -205,7 +207,7 @@ data class LiveTvSettings(
     val showChannelNames: Boolean = true,
     val showChannelNumbers: Boolean = true,
     val showChannelLogos: Boolean = true,
-    val showPreview: Boolean = true,
+    val showPreview: Boolean = LiteMode.heavyFeatureDefault,
     val showProgramDetails: Boolean = true,
     val showFavoritesGroup: Boolean = true,
     val showRecentGroup: Boolean = true,
@@ -301,7 +303,7 @@ data class LiveTvSettings(
     /** The order of Nuvio's search results: "live", "ondemand" and "catalog", comma separated. */
     val searchOrder: String = "live,ondemand,catalog",
     /** OK on a channel in search plays it behind the results first (OK again: full screen). */
-    val searchPreview: Boolean = true,
+    val searchPreview: Boolean = LiteMode.heavyFeatureDefault,
     /** On Demand posters from your own addons (off = the provider's images only). */
     val onDemandAddonPosters: Boolean = true,
     /** Several playlists: list each playlist's groups under a foldable heading. */

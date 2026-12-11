@@ -1,5 +1,6 @@
 package com.nuvio.tv
 
+import com.nuvio.tv.core.build.LiteMode
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
@@ -101,8 +102,10 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: android.content.Context): ImageLoader {
         val imageOkHttpClient by lazy {
             val imageDispatcher = okhttp3.Dispatcher().apply {
-                maxRequests = 32
-                maxRequestsPerHost = 16
+                // Lite: fewer posters in flight at once, so a weak stick's CPU and heap aren't
+                // swamped while a row scrolls.
+                maxRequests = if (LiteMode.enabled) 8 else 32
+                maxRequestsPerHost = if (LiteMode.enabled) 4 else 16
             }
             OkHttpClient.Builder()
                 .dispatcher(imageDispatcher)
@@ -159,6 +162,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                 // Normal devices (>3GB): use 0.25 for snappy image loading.
                 // - allowHardware(false) keeps bitmaps on heap instead of GPU memory
                 val cachePercent = when {
+                    // Lite: a smaller bitmap cache leaves the heap to the player and the guide.
+                    LiteMode.enabled -> 0.10
                     totalRamMb <= 2048 -> 0.15
                     totalRamMb <= 3072 -> 0.20
                     else -> 0.25
@@ -178,14 +183,15 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache").toOkioPath())
-                    .maxSizeBytes(200L * 1024 * 1024)
+                    .maxSizeBytes(if (LiteMode.enabled) 100L * 1024 * 1024 else 200L * 1024 * 1024)
                     .build()
             }
             .crossfade(false)
             .precision(coil3.size.Precision.INEXACT)
             .allowHardware(false)
-            .allowRgb565(imagePerformancePreferences.rgb565Enabled)
-            .bitmapFactoryMaxParallelism(4)
+            // Lite: always RGB 565 (half the memory per poster) and two decodes at a time.
+            .allowRgb565(LiteMode.enabled || imagePerformancePreferences.rgb565Enabled)
+            .bitmapFactoryMaxParallelism(if (LiteMode.enabled) 2 else 4)
             .build()
     }
 }

@@ -125,6 +125,12 @@ val releaseKeyPasswordValue = env("NUVIO_RELEASE_KEY_PASSWORD")
 val releaseStorePasswordValue = env("NUVIO_RELEASE_STORE_PASSWORD")
     ?: localProperties.getProperty("NUVIO_RELEASE_STORE_PASSWORD", "815787")
 
+// Lite build (-PliteBuild=true): for Fire TV Sticks, older Amlogic sticks and onn sticks with
+// 1-2 GB of RAM. One 32-bit ARM APK (every one of these runs 32-bit apps, and a 32-bit process
+// uses less memory), with lighter defaults at runtime (see core/build/LiteMode.kt). Same app ID
+// and signing as the normal build, so it installs over it (and back) keeping the setup.
+val liteBuild = parseBooleanProperty(findProperty("liteBuild") as String?)
+
 android {
     namespace = "com.nuvio.tv"
     compileSdk = 36
@@ -179,6 +185,11 @@ android {
         // In-app updater (GitHub Releases)
         buildConfigField("String", "GITHUB_OWNER", "\"kohnorw\"")
         buildConfigField("String", "GITHUB_REPO", "\"NuvioPlusIPTV\"")
+
+        buildConfigField("boolean", "LITE_BUILD", liteBuild.toString())
+        if (liteBuild) {
+            ndk { abiFilters += "armeabi-v7a" }
+        }
     }
 
     flavorDimensions += "distribution"
@@ -305,7 +316,7 @@ android {
         abi {
             // Live TV fork: test builds are one APK for every device (no per-processor copies),
             // which is all a test needs and builds quicker.
-            isEnable = !buildingAppBundle &&
+            isEnable = !buildingAppBundle && !liteBuild &&
                 (findProperty("livetvTestBuild") as String?)?.toBoolean() != true
             reset()
             // Live TV fork: TV boxes are all ARM. The x86 copies (for PC emulators) only made

@@ -160,6 +160,26 @@ jobs:
           done
           ls -la out
 
+      # Lite: one small 32-bit APK for Fire TV Sticks, older Amlogic sticks and onn sticks with
+      # 1-2 GB of RAM (lighter defaults; see app/src/main/java/com/nuvio/tv/core/build/LiteMode.kt).
+      # Same app ID, so it installs over the normal app and keeps the setup. Named "Nuvio + IPTV Lite".
+      - name: Build Lite APK
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for f in app/src/full/res/values*/livetv_app_name.xml; do
+            sed -i 's#>\([^<]*\)</string>#>\1 Lite</string>#' "$f"
+          done
+          rm -rf app/build/outputs/apk/full/release
+          ./gradlew :app:assembleFullRelease --stacktrace -PliteBuild=true \
+            -PlivetvBuildNumber=${{ steps.version.outputs.number }} \
+            -PlivetvVersionName=${{ steps.version.outputs.version }}
+          APK=$(find app/build/outputs/apk/full/release -name "*.apk" | head -1)
+          [ -n "$APK" ] || { echo "No Lite APK was built" >&2; exit 1; }
+          cp "$APK" "out/NuvioPlusIPTV-$VERSION-lite.apk"
+          git checkout -- app/src/full/res
+          ls -la out
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -189,10 +209,13 @@ jobs:
           [ -z "$APK" ] && APK=$(ls out/*.apk | head -1)
           mkdir -p dl
           cp "$APK" dl/NuvioPlusIPTV.apk
+          # Lite: its own fixed link, for a second Downloader code:
+          # https://github.com/<you>/<repo>/releases/download/downloader/NuvioPlusIPTV-Lite.apk
+          cp out/*-lite.apk dl/NuvioPlusIPTV-Lite.apk
           if ! gh release view downloader -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create downloader -R "$GITHUB_REPOSITORY" \
               --title "Nuvio + IPTV for Downloader (always the newest version)" \
               --notes "This file is replaced with the newest version every release, so one link (and one Downloader code) always installs the latest Nuvio + IPTV. Updates after that happen inside the app." \
               --latest=false --prerelease
           fi
-          gh release upload downloader dl/NuvioPlusIPTV.apk -R "$GITHUB_REPOSITORY" --clobber
+          gh release upload downloader dl/NuvioPlusIPTV.apk dl/NuvioPlusIPTV-Lite.apk -R "$GITHUB_REPOSITORY" --clobber

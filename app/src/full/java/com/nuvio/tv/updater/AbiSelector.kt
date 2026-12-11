@@ -1,6 +1,7 @@
 package com.nuvio.tv.updater
 
 import android.os.Build
+import com.nuvio.tv.core.build.LiteMode
 import com.nuvio.tv.data.remote.dto.GitHubAssetDto
 
 internal object AbiSelector {
@@ -12,8 +13,17 @@ internal object AbiSelector {
         "x86"
     )
 
-    fun chooseBestApkAsset(assets: List<GitHubAssetDto>): GitHubAssetDto? {
-        val apkAssets = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+    fun chooseBestApkAsset(assets: List<GitHubAssetDto>): GitHubAssetDto? =
+        chooseBestApkAsset(assets, lite = LiteMode.enabled)
+
+    /**
+     * Lite builds update only to the release's Lite APK (no update if it has none, rather than
+     * turning a 1 GB stick's app into the full one). Normal builds never pick the Lite APK.
+     */
+    fun chooseBestApkAsset(assets: List<GitHubAssetDto>, lite: Boolean): GitHubAssetDto? {
+        val allApks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+        if (lite) return allApks.firstOrNull { isLiteAsset(it.name) }
+        val apkAssets = allApks.filterNot { isLiteAsset(it.name) }
         if (apkAssets.isEmpty()) return null
         if (apkAssets.size == 1) return apkAssets.first()
 
@@ -38,4 +48,7 @@ internal object AbiSelector {
         }
         return noAbiMention ?: apkAssets.first()
     }
+
+    private fun isLiteAsset(name: String): Boolean =
+        Regex("(^|[-_. ])lite([-_. ]|$)", RegexOption.IGNORE_CASE).containsMatchIn(name)
 }

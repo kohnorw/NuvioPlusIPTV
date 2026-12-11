@@ -13,6 +13,11 @@ on:
         required: false
         type: boolean
         default: false
+      lite:
+        description: "Lite build: one small 32-bit APK for 1-2 GB Fire TV / Amlogic / onn sticks"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -117,10 +122,17 @@ jobs:
           done
           grep -h "app_name" app/src/full/res/values/livetv_app_name.xml
 
+      - name: Name the Lite build
+        if: ${{ inputs.lite }}
+        run: |
+          for f in app/src/full/res/values*/livetv_app_name.xml; do
+            sed -i 's#>\([^<]*\)</string>#>\1 Lite</string>#' "$f"
+          done
+
       - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleFullRelease --stacktrace -PlivetvTestBuild=${{ inputs.test_build == true }}
+          ./gradlew :app:assembleFullRelease --stacktrace -PlivetvTestBuild=${{ inputs.test_build == true }} -PliteBuild=${{ inputs.lite == true }}
 
       - name: Collect APKs
         run: |
@@ -133,7 +145,7 @@ jobs:
         if: ${{ inputs.test_build }}
         run: |
           apk=$(ls out/*.apk | head -n 1)
-          mv "$apk" "out/Nuvio-IPTV-Test-$(date -u +%Y%m%d-%H%M).apk"
+          mv "$apk" "out/Nuvio-IPTV-Test${{ inputs.lite && '-Lite' || '' }}-$(date -u +%Y%m%d-%H%M).apk"
           ls -la out
 
       - name: Upload test APK

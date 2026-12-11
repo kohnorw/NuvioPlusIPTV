@@ -109,6 +109,23 @@ and every 15 minutes. Turn it off under **Settings → Live TV → Nuvio Bridge*
 2. Open it, type **5772128** in the search or address box, and press **Go**.
 3. It downloads the latest **universal** version (works on every device). Press **Install**, allowing installs from unknown sources when asked.
 
+### 🪶 Lite: for Fire TV Sticks, older Amlogic sticks and onn sticks (1–2 GB of RAM)
+
+A smaller version for low-powered sticks: every Fire TV Stick (Lite, 3rd gen, 4K, 4K Max), older
+Amlogic sticks and boxes, and the Google TV **onn** sticks.
+
+- **One small 32-bit APK.** Every one of these sticks runs it, and it uses less memory than the 64-bit app.
+- **Lighter by default:** trailers, ambient mode, and the preview playing behind the guide and search start off;
+  posters don't grow into backdrops; the poster cache is smaller. Everything can still be turned back on in Settings.
+- **Same app:** it installs over the normal Nuvio + IPTV (and back) and keeps your setup. It shows as
+  **Nuvio + IPTV Lite**, and its in-app updates stay Lite.
+
+In **Downloader**, type this address (or its Downloader code, once there is one) and press **Go**:
+
+`https://github.com/kohnorw/NuvioPlusIPTV/releases/download/downloader/NuvioPlusIPTV-Lite.apk`
+
+<!-- Lite Downloader code: register the link above at https://go.aftvnews.com and put the code here. -->
+
 ### Or download the APK yourself
 
 1. Open the **[latest release](https://github.com/kohnorw/NuvioPlusIPTV/releases/latest)**.

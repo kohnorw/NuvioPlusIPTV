@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.local
 
+import com.nuvio.tv.core.build.LiteMode
 import android.util.Log
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -283,7 +284,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     val focusedPosterBackdropExpandEnabled: Flow<Boolean> = profileFlow { prefs ->
-        prefs[focusedPosterBackdropExpandEnabledKey] ?: true
+        prefs[focusedPosterBackdropExpandEnabledKey] ?: LiteMode.heavyFeatureDefault
     }
 
     val focusedPosterBackdropExpandDelaySeconds: Flow<Int> = profileFlow { prefs ->
@@ -333,7 +334,7 @@ class LayoutPreferenceDataStore @Inject constructor(
             continueWatchingEnabled = prefs[cardDepthContinueWatchingEnabledKey] ?: true,
             episodeCardsEnabled = prefs[cardDepthEpisodeCardsEnabledKey] ?: true,
             castEnabled = prefs[cardDepthCastEnabledKey] ?: true,
-            trailersEnabled = prefs[cardDepthTrailersEnabledKey] ?: true
+            trailersEnabled = prefs[cardDepthTrailersEnabledKey] ?: LiteMode.heavyFeatureDefault
         )
     }
 
