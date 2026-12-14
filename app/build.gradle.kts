@@ -131,6 +131,19 @@ val releaseStorePasswordValue = env("NUVIO_RELEASE_STORE_PASSWORD")
 // and signing as the normal build, so it installs over it (and back) keeping the setup.
 val liteBuild = parseBooleanProperty(findProperty("liteBuild") as String?)
 
+// Accounts and QR sign-in: Nuvio's own account server and its public app key (the one every Nuvio
+// app ships with), for any build not given another. A build without them can't sign in at all:
+// the sign-in screen shows "QR unavailable". A server set in local.properties still wins.
+val defaultBackendUrl = "https://api.nuvio.tv"
+val defaultBackendKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzgxNTIxMzQ2LCJleHAiOjE5MzkyMDEzNDZ9.tmQaj682pwzehpqlgCDMnySOqiUvpgRbrE43T4VJpDI"
+
+fun backendUrlOr(value: String?): String = value?.trim()?.takeIf { it.isNotBlank() } ?: defaultBackendUrl
+
+// The default key only goes with the default server: a custom server needs its own key.
+fun backendKeyFor(url: String, value: String?): String =
+    value?.trim()?.takeIf { it.isNotBlank() }
+        ?: if (url.trimEnd('/') == defaultBackendUrl) defaultBackendKey else ""
+
 android {
     namespace = "com.nuvio.tv"
     compileSdk = 36
@@ -242,8 +255,9 @@ android {
             buildConfigField("String", "SENTRY_ENVIRONMENT", buildConfigString("debug"))
 
             // Dev environment (from local.dev.properties)
-            buildConfigField("String", "SUPABASE_URL", buildConfigString(resolveProperty(devProperties, localProperties, "NUVIO_SUPABASE_URL")))
-            buildConfigField("String", "SUPABASE_ANON_KEY", buildConfigString(resolveProperty(devProperties, localProperties, "NUVIO_SUPABASE_ANON_KEY")))
+            val devBackendUrl = backendUrlOr(resolveProperty(devProperties, localProperties, "NUVIO_SUPABASE_URL"))
+            buildConfigField("String", "SUPABASE_URL", buildConfigString(devBackendUrl))
+            buildConfigField("String", "SUPABASE_ANON_KEY", buildConfigString(backendKeyFor(devBackendUrl, resolveProperty(devProperties, localProperties, "NUVIO_SUPABASE_ANON_KEY"))))
             buildConfigField("String", "SUPABASE_FALLBACK_URL", buildConfigString(resolveProperty(devProperties, localProperties, "NUVIO_SUPABASE_FALLBACK_URL")))
             buildConfigField("String", "TV_LOGIN_WEB_BASE_URL", "\"${devProperties.getProperty("TV_LOGIN_WEB_BASE_URL", "https://nuvio.tv/tv-login")}\"")
             buildConfigField("String", "DEVICE_LOGIN_WEB_BASE_URL", "\"${devProperties.getProperty("DEVICE_LOGIN_WEB_BASE_URL", "https://nuvio.tv/link")}\"")
@@ -277,8 +291,9 @@ android {
             buildConfigField("String", "SENTRY_ENVIRONMENT", buildConfigString("production"))
 
             // Production environment (from local.properties)
-            buildConfigField("String", "SUPABASE_URL", buildConfigString(localProperties.getProperty("NUVIO_SUPABASE_URL", "")))
-            buildConfigField("String", "SUPABASE_ANON_KEY", buildConfigString(localProperties.getProperty("NUVIO_SUPABASE_ANON_KEY", "")))
+            val releaseBackendUrl = backendUrlOr(localProperties.getProperty("NUVIO_SUPABASE_URL"))
+            buildConfigField("String", "SUPABASE_URL", buildConfigString(releaseBackendUrl))
+            buildConfigField("String", "SUPABASE_ANON_KEY", buildConfigString(backendKeyFor(releaseBackendUrl, localProperties.getProperty("NUVIO_SUPABASE_ANON_KEY"))))
             buildConfigField("String", "SUPABASE_FALLBACK_URL", buildConfigString(localProperties.getProperty("NUVIO_SUPABASE_FALLBACK_URL", "")))
             buildConfigField("String", "TV_LOGIN_WEB_BASE_URL", "\"${localProperties.getProperty("TV_LOGIN_WEB_BASE_URL", "https://nuvio.tv/tv-login")}\"")
             buildConfigField("String", "DEVICE_LOGIN_WEB_BASE_URL", "\"${localProperties.getProperty("DEVICE_LOGIN_WEB_BASE_URL", "https://nuvio.tv/link")}\"")
