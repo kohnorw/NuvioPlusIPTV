@@ -1,5 +1,6 @@
 package com.nuvio.tv
 
+import com.nuvio.tv.core.storage.CacheJanitor
 import com.nuvio.tv.core.build.LiteMode
 import android.app.ActivityManager
 import android.app.Application
@@ -89,6 +90,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         LiteMode.init(this)
         super.onCreate()
         SentryInitializer.start(this, sentrySettingsDataStore)
+        // Once a week, delete cached files that haven't been written for 7 days.
+        CacheJanitor.runIfDue(this)
         PluginRuntimeHooks.onApplicationCreate(this)
         androidTvChannelSyncService.start()
         serverUserStateProjection.start()
