@@ -565,6 +565,9 @@
     <string name="account_error_service_unavailable">Service unavailable. Please try again later.</string>
     <string name="account_error_invalid_request">Invalid request. Please check your input.</string>
     <string name="account_error_unexpected">An unexpected error occurred.</string>
+    <string name="account_error_unexpected_detail">An unexpected error occurred (%1$s).</string>
+    <string name="account_error_no_server">This version was built without an account server, so it can\'t sign in. Install the newest version.</string>
+    <string name="account_error_server_key_rejected">The account server didn\'t accept this version\'s app key (HTTP 401), so it can\'t sign in.</string>
     <string name="experience_mode_switch_to_essential">Switch to Essential</string>
     <string name="experience_mode_switch_to_essential_subtitle">Hide advanced setup surfaces without changing your saved values.</string>
     <string name="experience_mode_switch_to_advanced">Switch to Advanced</string>

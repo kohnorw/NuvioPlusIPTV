@@ -617,6 +617,14 @@ class AccountViewModel @Inject constructor(
             message.contains("invalid device nonce") ->
                 R.string.account_error_qr_login_invalid_request
 
+            // This build has no account server (built without one): requests have no address.
+            message.contains("expected url scheme") || message.contains("no scheme was found") ||
+                message.contains("no http/https scheme") -> R.string.account_error_no_server
+
+            // The account server didn't accept this build's key.
+            message.contains("invalid api key") || message.contains("no api key found") ||
+                message.contains("status=401") -> R.string.account_error_server_key_rejected
+
             // Network errors
             message.contains("unable to resolve host") || message.contains("no address associated") -> R.string.account_error_no_internet
             message.contains("timeout") || message.contains("timed out") -> R.string.account_error_connection_timeout
@@ -632,7 +640,28 @@ class AccountViewModel @Inject constructor(
             // Fallback
             else -> R.string.account_error_unexpected
         }
+        if (resId == R.string.account_error_unexpected) {
+            // Show what actually went wrong, so the reason can be read off the TV.
+            unexpectedErrorDetail(e)?.let { return context.getString(R.string.account_error_unexpected_detail, it) }
+        }
         return context.getString(resId)
+    }
+
+    /** "HTTP 503: <server message>" for a server reply, otherwise the error's own short message. */
+    private fun unexpectedErrorDetail(e: Throwable): String? {
+        val raw = e.message.orEmpty()
+        val http = Regex("""status=(\d{3}) body=(.*)""", RegexOption.DOT_MATCHES_ALL).find(raw)
+        val detail = if (http != null) {
+            val body = http.groupValues[2]
+            val serverMessage = Regex(""""(?:message|msg|error_description|error)"\s*:\s*"([^"]+)"""")
+                .find(body)?.groupValues?.get(1)
+                ?: body.trim().takeIf { it.isNotBlank() && !it.startsWith("<") }
+            listOfNotNull("HTTP ${http.groupValues[1]}", serverMessage).joinToString(": ")
+        } else {
+            listOfNotNull(e.javaClass.simpleName.takeIf { it.isNotBlank() }, raw.takeIf { it.isNotBlank() })
+                .joinToString(": ")
+        }
+        return detail.replace(Regex("\\s+"), " ").trim().take(140).takeIf { it.isNotBlank() }
     }
 
     private fun startQrLoginPolling() {
