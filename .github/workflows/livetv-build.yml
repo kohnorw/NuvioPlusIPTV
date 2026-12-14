@@ -131,10 +131,35 @@ jobs:
             sed -i 's#>\([^<]*\)</string>#>\1 Lite</string>#' "$f"
           done
 
+      # Lite (not a test build): give it the same version as the newest release of this Nuvio
+      # version. Without one it was 1.1.1 (code 108100), lower than the installed app, and Android
+      # refuses to install a lower version over a higher one ("App not installed"). The same version
+      # installs over the normal app, and the next release updates it.
+      - name: Lite version
+        id: liteversion
+        if: ${{ inputs.lite && !inputs.test_build }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BASE=$(grep -m1 -E '^\s*versionName = "' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')
+          if [[ "$BASE" == *-* ]]; then
+            PREFIX="$BASE."
+          else
+            IFS=. read -r MA MI PA <<< "$BASE"
+            PREFIX="$MA.$MI.$((PA + 1))-stable."
+          fi
+          N=$(gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName -q '.[].tagName' \
+            | grep -F "$PREFIX" | sed "s/^$(printf '%s' "$PREFIX" | sed 's/[.[\*^$/]/\\&/g')//" \
+            | grep -E '^[0-9]+$' | sort -n | tail -1 || true)
+          N=${N:-0}
+          if [ "$N" -gt 0 ]; then VERSION="$PREFIX$N"; else VERSION="$BASE"; fi
+          echo "Lite build version $VERSION (build $N)"
+          echo "args=-PlivetvBuildNumber=$N -PlivetvVersionName=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleFullRelease --stacktrace -PlivetvTestBuild=${{ inputs.test_build == true }} -PliteBuild=${{ inputs.lite == true }}
+          ./gradlew :app:assembleFullRelease --stacktrace -PlivetvTestBuild=${{ inputs.test_build == true }} -PliteBuild=${{ inputs.lite == true }} ${{ steps.liteversion.outputs.args }}
 
       - name: Collect APKs
         run: |
