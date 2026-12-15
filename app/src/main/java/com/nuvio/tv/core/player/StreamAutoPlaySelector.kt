@@ -1,6 +1,7 @@
 package com.nuvio.tv.core.player
 
 import com.nuvio.tv.core.build.AppFeaturePolicy
+import com.nuvio.tv.core.build.LiteMode
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
 import com.nuvio.tv.domain.model.AddonStreams
@@ -43,6 +44,14 @@ object StreamAutoPlaySelector {
         val orderedAddons = addonEntries.sortedBy { addonRankByName.getValue(it.addonName) }
         return directDebridEntries + orderedAddons + pluginEntries
     }
+
+    /**
+     * The stream to auto-play from [playable] (already in the add-ons' order). Normally the first.
+     * Lite: the one most likely to play smoothly on a weak stick (1080p/720p, SDR, H.264 before
+     * 4K, HDR, Dolby Vision, AV1, remuxes...), see [StreamCompatibility]; ties keep the order.
+     */
+    private fun pick(playable: List<Stream>): Stream? =
+        if (LiteMode.enabled) StreamCompatibility.mostCompatible(playable) else playable.firstOrNull()
 
     private fun isPlayable(stream: Stream): Boolean {
         // External URL streams (e.g. error pages, web links) are not playable.
@@ -165,7 +174,7 @@ object StreamAutoPlaySelector {
 
         return when (mode) {
             StreamAutoPlayMode.MANUAL -> null
-            StreamAutoPlayMode.FIRST_STREAM -> candidateStreams.firstOrNull { isPlayable(it) }
+            StreamAutoPlayMode.FIRST_STREAM -> pick(candidateStreams.filter { isPlayable(it) })
             StreamAutoPlayMode.REGEX_MATCH -> {
                 val pattern = regexPattern.trim()
 
@@ -211,7 +220,7 @@ object StreamAutoPlaySelector {
                 }
 
                 if (matchingStreams.isEmpty()) return null
-                matchingStreams.firstOrNull { isPlayable(it) }
+                pick(matchingStreams)
             }
 
         }

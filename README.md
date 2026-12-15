@@ -117,6 +117,9 @@ A smaller version for low-powered sticks with **1 GB or 2 GB** of memory: every 
 - **One small 32-bit APK.** Every one of these sticks runs it, and it uses less memory than the 64-bit app.
 - **Lighter by default:** trailers, ambient mode, and the preview playing behind the guide and search start off;
   posters don't grow into backdrops; the poster cache is smaller. Everything can still be turned back on in Settings.
+- **Picks streams that play:** when a title starts by itself, Lite picks the source most likely to play
+  smoothly on a stick (1080p or 720p, SDR, H.264, ordinary audio) ahead of 4K, HDR, Dolby Vision, AV1,
+  remuxes and lossless audio. You can still pick any source yourself.
 - **Tighter still on 1 GB sticks:** an even smaller poster cache, and fewer guide hours and channels kept in
   memory at once (the rest is read from the guide database as you scroll).
 - **Same app:** it installs over the normal Nuvio + IPTV (and back) and keeps your setup. It shows as

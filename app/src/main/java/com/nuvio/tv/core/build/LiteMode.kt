@@ -13,6 +13,8 @@ import com.nuvio.tv.BuildConfig
  * - the Live TV guide and search don't play a preview (a second stream) behind them;
  * - posters don't grow into backdrops on focus;
  * - the image cache is smaller and decodes fewer images at once.
+ * Auto-play also picks the stream most likely to play smoothly (1080p/720p, SDR, H.264 ahead of
+ * 4K, HDR, Dolby Vision, AV1 and remuxes), see core/player/StreamCompatibility.kt.
  * Every one of these can still be turned back on in Settings.
  *
  * On a 1 GB stick (Fire TV Stick Lite and 3rd gen, older Amlogic sticks) Lite goes further:
